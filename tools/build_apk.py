@@ -61,7 +61,7 @@ def main():
     run([aapt2, "link", "-o", unsigned, "-I", android_jar,
          "--manifest", os.path.join(ROOT, "app", "src", "main", "AndroidManifest.xml"),
          "--min-sdk-version", "23", "--target-sdk-version", "34",
-         "--version-code", "1", "--version-name", "1.0.0", res_zip])
+         "--version-code", "2", "--version-name", "1.0.1", res_zip])
 
     # compile java
     src_root = os.path.join(ROOT, "app", "src", "main", "java")

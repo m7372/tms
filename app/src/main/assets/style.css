@@ -64,8 +64,5 @@ body.tv .row .card{flex-basis:170px}
 #playerMenu button{background:#1e1e27;color:#fff;border-color:#383844;text-align:right}
 #playerMenu button.active{background:#fff;color:#000;font-weight:800}
 #playerMsg{position:absolute;top:64px;inset-inline:0;text-align:center;color:#ffd27b;pointer-events:none;padding:0 16px;line-height:1.8}
-.linkcard{display:flex;flex-direction:column;gap:4px;padding:14px;text-align:right}
-.linkcard .name{font-weight:800;font-size:16px}
-.linkcard .domain{color:var(--muted);font-size:12px;direction:ltr;text-align:right}
 #toast{position:fixed;bottom:22px;inset-inline:0;margin:auto;width:fit-content;max-width:90vw;background:var(--accent);color:var(--bg);padding:11px 20px;border-radius:12px;font-weight:700;z-index:99}
 .update-box{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;line-height:2;max-width:640px}

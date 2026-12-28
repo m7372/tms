@@ -210,42 +210,11 @@ async function loadPage(append, fresh) {
     $("moreBtn").classList.add("hidden");
   }
 }
-async function showLinks() {
-  state.view = "links"; syncNav();
-  $("controls").classList.add("hidden"); $("moreBtn").classList.add("hidden");
-  loading("جارٍ تحميل دليل الروابط…");
-  try {
-    const res = await fetch("links.json");
-    const data = await res.json();
-    const cats = Object.keys(data.categories || {});
-    let html = '<div class="row-title">دليل روابط TBCPL — ' + data.total + " موقعًا (يُفتح خارجيًا)</div>";
-    html += '<div class="btnrow" id="linkCats">' +
-      cats.map((c, i) => '<button class="chip' + (i === 0 ? " active" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + " (" + data.categories[c] + ")</button>").join("") + "</div>";
-    html += '<div id="linkGrid" style="margin-top:14px"></div>';
-    content.innerHTML = html;
-    const draw = cat => {
-      const sites = data.sites.filter(s => s.category === cat);
-      $("linkGrid").innerHTML = '<div class="grid">' + sites.map(s =>
-        '<button class="card linkcard" data-url="' + esc(s.url) + '"><span class="name">' + esc(s.name) +
-        ((s.tags || []).includes("trusted") ? " ✓" : "") + '</span><span class="domain">' + esc(s.domain) +
-        '</span><span class="m">' + esc((s.tags || []).join(" • ")) + "</span></button>").join("") + "</div>";
-      $("linkGrid").querySelectorAll(".linkcard").forEach(el =>
-        el.addEventListener("click", () => native("openExternal", {url: el.dataset.url}).catch(e => toast(e.message))));
-    };
-    draw(cats[0]);
-    $("linkCats").querySelectorAll(".chip").forEach(ch => ch.addEventListener("click", () => {
-      $("linkCats").querySelectorAll(".chip").forEach(x => x.classList.remove("active"));
-      ch.classList.add("active"); draw(ch.dataset.cat);
-    }));
-  } catch (e) {
-    content.innerHTML = '<div class="error">' + esc(e.message) + "</div>";
-  }
-}
 async function showUpdates() {
   state.view = "updates"; syncNav();
   $("controls").classList.add("hidden"); $("moreBtn").classList.add("hidden");
   content.innerHTML = '<div class="update-box"><h2>الأميري سينما</h2>' +
-    "<div>النسخة الحالية: <b>1.0.0</b> (1)</div><div id='updStatus'>جارٍ التحقق من التحديثات…</div>" +
+    "<div>النسخة الحالية: <b>1.0.1</b> (2)</div><div id='updStatus'>جارٍ التحقق من التحديثات…</div>" +
     '<div class="btnrow" style="margin-top:12px"><button id="updCheck">تحقق الآن</button>' +
     '<button id="updRepo">صفحة المستودع</button></div></div>';
   $("updRepo").addEventListener("click", () => native("openExternal", {url: "https://github.com/m7372/tms"}));
@@ -253,12 +222,12 @@ async function showUpdates() {
     $("updStatus").textContent = "جارٍ التحقق…";
     try {
       const u = await native("checkUpdate", {});
-      if ((u.versionCode || 0) > 1) {
+      if ((u.versionCode || 0) > 2) {
         $("updStatus").innerHTML = "يتوفر تحديث: <b>" + esc(u.version) + "</b><br>" + esc(u.notes || "") +
           '<br><button id="updDl" style="margin-top:8px">تنزيل التحديث</button>';
         $("updDl").addEventListener("click", () => native("openExternal", {url: u.apkUrl}));
       } else {
-        $("updStatus").textContent = "أنت على أحدث نسخة (" + (u.version || "1.0.0") + ").";
+        $("updStatus").textContent = "أنت على أحدث نسخة (" + (u.version || "1.0.1") + ").";
       }
     } catch (e) {
       $("updStatus").textContent = "تعذر التحقق: " + e.message;
@@ -515,7 +484,6 @@ document.querySelectorAll(".navbtn").forEach(b => b.addEventListener("click", ()
   const v = b.dataset.view;
   if (v === "home") showHome(false);
   else if (v === "movie" || v === "series") showKind(v, false);
-  else if (v === "links") showLinks();
   else if (v === "updates") showUpdates();
 }));
 function renderChips() {
@@ -533,7 +501,7 @@ $("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") doSea
 function doSearch() {
   state.query = $("searchInput").value.trim();
   state.page = 1;
-  if (state.view === "links" || state.view === "updates") state.view = "home";
+  if (state.view === "updates") state.view = "home";
   syncNav();
   loadPage(false, false);
 }
