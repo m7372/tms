@@ -1,0 +1,7 @@
+out/
+*.apk
+icon.png
+app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+*.jks
+*.keystore
+*.pass

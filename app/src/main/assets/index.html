@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>الأميري سينما</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="play-mark"></span> الأميري سينما</div>
+  <nav id="mainnav">
+    <button data-view="home" class="navbtn active">الرئيسية</button>
+    <button data-view="movie" class="navbtn">أفلام</button>
+    <button data-view="series" class="navbtn">مسلسلات</button>
+    <button data-view="links" class="navbtn">روابط</button>
+    <button data-view="updates" class="navbtn">التحديثات</button>
+  </nav>
+  <div class="tools">
+    <button id="displayBtn" title="طريقة العرض: جوال / شاشة">📱</button>
+    <button id="themeBtn" title="الوضع: أسود / أبيض / هادئ">◐</button>
+    <button id="refreshBtn" title="تحديث المضاف حديثًا">⟳</button>
+  </div>
+</header>
+
+<section id="controls">
+  <div id="sourceChips"></div>
+  <div id="searchRow">
+    <input id="searchInput" type="search" placeholder="ابحث عن فيلم أو مسلسل…">
+    <button id="searchBtn">بحث</button>
+    <select id="typeFilter" title="فلتر النوع">
+      <option value="all">الكل</option>
+      <option value="movie">أفلام</option>
+      <option value="series">مسلسلات</option>
+      <option value="episode">حلقات</option>
+    </select>
+  </div>
+</section>
+
+<main id="content"><div class="loading">جارٍ التحميل…</div></main>
+<button id="moreBtn" class="hidden">المزيد</button>
+
+<div id="detail" class="overlay hidden"></div>
+
+<div id="player" class="overlay hidden">
+  <div id="playerTop">
+    <button id="playerBack">‹ رجوع</button>
+    <div id="playerTitle"></div>
+    <div id="playerQuality"></div>
+  </div>
+  <video id="video" playsinline controls></video>
+  <div id="playerBar">
+    <button id="seekBack">⏪ 10</button>
+    <button id="playPause">▶</button>
+    <button id="seekFwd">10 ⏩</button>
+    <input id="seek" type="range" min="0" max="1000" value="0">
+    <span id="timeLabel">0:00 / 0:00</span>
+    <button id="speedBtn">1x</button>
+    <button id="muteBtn">🔊</button>
+    <button id="qualityBtn">الجودة</button>
+    <button id="audioBtn" class="hidden">الصوت</button>
+    <button id="fitBtn">الأبعاد</button>
+    <button id="serversBtn">السيرفرات</button>
+    <button id="epsBtn" class="hidden">الحلقات</button>
+    <button id="fsBtn">⛶</button>
+  </div>
+  <div id="playerMenu" class="hidden"></div>
+  <div id="playerMsg"></div>
+</div>
+
+<div id="toast" class="hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
