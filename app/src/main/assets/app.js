@@ -1,4 +1,7 @@
 "use strict";
+const APP_VERSION = "1.2.0";
+const APP_VERSION_CODE = 4;
+const REPO_URL = "https://github.com/m7372/tms";
 const SOURCES = [
   {id:"vidsrc", name:"Vidsrc"},
   {id:"aloy", name:"ألوي TV"},
@@ -9,14 +12,24 @@ const SOURCES = [
   {id:"akwam", name:"أكوام"},
   {id:"shahid4", name:"شاهد فور يو"}
 ];
-const SOURCE_NAME = {vidsrc:"Vidsrc", aloy:"ألوي TV", egybest:"EgyBest", egydead:"EgyDead",
-  faselhd:"فاصل HD", topcineema:"توب سينما", akwam:"أكوام", shahid4:"شاهد فور يو"};
+const SOURCE_NAME = {};
+SOURCES.forEach(s => SOURCE_NAME[s.id] = s.name);
 const KIND_NAME = {movie:"فيلم", series:"مسلسل", episode:"حلقة"};
+const THEMES = ["dark", "light", "calm"];
+const THEME_NAME = {dark:"أسود داكن", light:"أبيض ناصع", calm:"هادئ رمادي كحلي"};
+const THEME_ICON = {dark:"◐", light:"☀", calm:"☁"};
+
+function readStore(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function writeStore(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+
+const savedSource = readStore("tms-source");
 const state = {
-  view:"home", source:"aloy", kind:"all", page:1, query:"",
+  view:"home",
+  source: SOURCES.some(s => s.id === savedSource) ? savedSource : "aloy",
+  kind:"all", page:1, query:"",
   items:[], detail:null, season:1, episodes:[], servers:[],
-  playItem:null, playServers:[], serverIdx:-1, variants:[], audios:[],
-  currentQuality:"", fitIdx:0
+  playItem:null, playServers:[], serverIdx:-1, serverTries:0, currentServerName:"",
+  variants:[], audios:[], currentQuality:"", fitIdx:0
 };
 const $ = id => document.getElementById(id);
 const content = $("content");
@@ -61,14 +74,28 @@ function clearCache() {
   } catch (e) {}
 }
 
+let toastTimer = 0;
 function toast(msg) {
-  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
-  setTimeout(() => t.classList.add("hidden"), 3200);
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), 3200);
 }
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-function loading(msg) { content.innerHTML = '<div class="loading">' + esc(msg || "جارٍ التحميل…") + "</div>"; }
+function loading(msg) {
+  content.innerHTML = '<div class="loading"><span class="spinner"></span><span>' +
+    esc(msg || "جارٍ التحميل…") + "</span></div>";
+}
+function focusEl(el) {
+  if (!el) return;
+  requestAnimationFrame(() => {
+    if (!el.isConnected || !el.getClientRects().length) return;
+    try { el.focus({preventScroll: true}); } catch (e) { el.focus(); }
+  });
+}
 
 // ---------- data ----------
 async function fetchList(source, kind, page, fresh) {
@@ -80,46 +107,9 @@ async function fetchList(source, kind, page, fresh) {
 }
 
 // ---------- rendering ----------
-function cardHtml(it) {
+function cardHtml(it, idx) {
   const img = it.poster
-    ? '<img loading="lazy" src="' + esc(it.poster) + '" alt="" onerror="this.outerHTML=\'<div class=noimg>🎬</div>\'">'
-    : '<div class="noimg">🎬</div>';
-  const meta = ['<span class="badge">' + esc(SOURCE_NAME[it.source] || it.source) + "</span>",
-    '<span class="badge">' + esc(KIND_NAME[it.kind] || it.kind) + "</span>"];
-  if (it.year) meta.push("<span>" + esc(it.year) + "</span>");
-  if (it.rating) meta.push("<span>★ " + esc(it.rating) + "</span>");
-  if (it.quality) meta.push("<span>" + esc(it.quality) + "</span>");
-  if (it.count) meta.push("<span>" + esc(it.count) + " حلقة</span>");
-  return '<button class="card" data-idx="' + state.items.indexOf(it) + '">' + img +
-    '<span class="t">' + esc(it.title) + '</span><span class="m">' + meta.join("") + "</span></button>";
-}
-function bindCards(root) {
-  root.querySelectorAll(".card").forEach(el => {
-    el.addEventListener("click", () => {
-      const it = state.items[Number(el.dataset.idx)];
-      if (it) openDetail(it);
-    });
-  });
-}
-function renderGrid(items, append) {
-  if (!append) state.items = items; else state.items = state.items.concat(items);
-  let grid = content.querySelector(".grid");
-  if (!grid || !append) {
-    content.innerHTML = '<div class="grid"></div>';
-    grid = content.querySelector(".grid");
-  }
-  const from = append ? state.items.length - items.length : 0;
-  grid.insertAdjacentHTML("beforeend", items.map((it, i) => {
-    const copy = Object.assign({}, it);
-    // cardHtml uses indexOf; temporarily place at right index
-    return cardHtmlAt(copy, from + i);
-  }).join(""));
-  bindCards(grid);
-  if (!state.items.length) content.innerHTML = '<div class="empty">لا نتائج</div>';
-}
-function cardHtmlAt(it, idx) {
-  const img = it.poster
-    ? '<img loading="lazy" src="' + esc(it.poster) + '" alt="" onerror="this.outerHTML=\'<div class=noimg>🎬</div>\'">'
+    ? '<img loading="lazy" src="' + esc(it.poster) + '" alt="">'
     : '<div class="noimg">🎬</div>';
   const meta = ['<span class="badge">' + esc(SOURCE_NAME[it.source] || it.source) + "</span>",
     '<span class="badge">' + esc(KIND_NAME[it.kind] || it.kind) + "</span>"];
@@ -130,6 +120,34 @@ function cardHtmlAt(it, idx) {
   return '<button class="card" data-idx="' + idx + '">' + img +
     '<span class="t">' + esc(it.title) + '</span><span class="m">' + meta.join("") + "</span></button>";
 }
+function renderGrid(items, append) {
+  if (!append) state.items = items.slice();
+  else state.items = state.items.concat(items);
+  const from = append ? state.items.length - items.length : 0;
+  let grid = content.querySelector(".grid");
+  if (!grid || !append) {
+    content.innerHTML = '<div class="grid"></div>';
+    grid = content.querySelector(".grid");
+  }
+  if (items.length) {
+    grid.insertAdjacentHTML("beforeend", items.map((it, i) => cardHtml(it, from + i)).join(""));
+  }
+  if (!state.items.length) content.innerHTML = '<div class="empty">لا نتائج مطابقة</div>';
+}
+content.addEventListener("click", e => {
+  const card = e.target.closest(".card");
+  if (!card || !content.contains(card)) return;
+  const it = state.items[Number(card.dataset.idx)];
+  if (it) openDetail(it);
+});
+content.addEventListener("error", e => {
+  const img = e.target;
+  if (!img || img.tagName !== "IMG") return;
+  const fb = document.createElement("div");
+  fb.className = "noimg";
+  fb.textContent = "🎬";
+  img.replaceWith(fb);
+}, true);
 
 // ---------- views ----------
 async function showHome(fresh) {
@@ -146,81 +164,123 @@ async function showKind(kind, fresh) {
   $("controls").classList.remove("hidden");
   await loadPage(false, fresh);
 }
+let loadSeq = 0;
 async function loadPage(append, fresh) {
+  const seq = ++loadSeq;
+  const more = $("moreBtn");
+  more.disabled = true;
   if (!append) loading();
   try {
     let items;
     if (state.query) {
       items = await native("search", {source: state.source, q: state.query});
-      $("moreBtn").classList.add("hidden");
     } else {
       items = await fetchList(state.source, state.kind, state.page, fresh);
-      $("moreBtn").classList.toggle("hidden", items.length === 0);
     }
+    if (seq !== loadSeq) return;
     const tf = $("typeFilter").value;
-    if (tf !== "all" && state.view === "home") items = items.filter(i => i.kind === tf);
+    if (!state.query && tf !== "all" && state.view === "home") {
+      items = items.filter(i => i.kind === tf);
+    }
     renderGrid(items, append);
+    more.disabled = false;
+    more.classList.toggle("hidden", !!state.query || items.length === 0);
   } catch (e) {
-    content.innerHTML = '<div class="error">' + esc(e.message) + "</div>";
-    $("moreBtn").classList.add("hidden");
+    if (seq !== loadSeq) return;
+    more.disabled = false;
+    if (append) {
+      toast("تعذر جلب المزيد: " + e.message);
+      more.classList.remove("hidden");
+      return;
+    }
+    content.innerHTML = '<div class="error"><span>' + esc(e.message) +
+      '</span><button id="retryBtn">إعادة المحاولة</button></div>';
+    $("retryBtn").addEventListener("click", () => loadPage(false, true));
+    more.classList.add("hidden");
   }
 }
 async function showUpdates() {
   state.view = "updates"; syncNav();
   $("controls").classList.add("hidden"); $("moreBtn").classList.add("hidden");
-  content.innerHTML = '<div class="update-box"><h2>الأميري سينما</h2>' +
-    "<div>النسخة الحالية: <b>1.1.0</b> (3)</div><div id='updStatus'>جارٍ التحقق من التحديثات…</div>" +
-    '<div class="btnrow" style="margin-top:12px"><button id="updCheck">تحقق الآن</button>' +
-    '<button id="updRepo">صفحة المستودع</button></div></div>';
-  $("updRepo").addEventListener("click", () => native("openExternal", {url: "https://github.com/m7372/tms"}));
+  content.innerHTML =
+    '<div class="update-box">' +
+      '<div class="upd-head"><span class="play-mark" aria-hidden="true"></span>' +
+        '<div><h2>الأميري سينما</h2><div class="ver-row">' +
+        '<span class="badge">النسخة ' + esc(APP_VERSION) + '</span>' +
+        '<span class="badge">كود ' + esc(APP_VERSION_CODE) + '</span></div></div></div>' +
+      '<div id="updStatus">جارٍ التحقق من التحديثات…</div>' +
+      '<div class="btnrow"><button id="updCheck">تحقق الآن</button>' +
+      '<button id="updRepo">صفحة المستودع</button></div>' +
+    '</div>';
+  $("updRepo").addEventListener("click", () => {
+    native("openExternal", {url: REPO_URL}).catch(e => toast(e.message));
+  });
   const check = async () => {
-    $("updStatus").textContent = "جارٍ التحقق…";
+    const st = $("updStatus");
+    if (!st) return;
+    st.textContent = "جارٍ التحقق من التحديثات…";
     try {
       const u = await native("checkUpdate", {});
-      if ((u.versionCode || 0) > 3) {
-        $("updStatus").innerHTML = "يتوفر تحديث: <b>" + esc(u.version) + "</b><br>" + esc(u.notes || "") +
+      if (!st.isConnected) return;
+      if ((u.versionCode || 0) > APP_VERSION_CODE) {
+        st.innerHTML = "يتوفر تحديث: <b>" + esc(u.version) + "</b><br>" + esc(u.notes || "") +
           '<br><button id="updDl" style="margin-top:8px">تنزيل التحديث</button>';
-        $("updDl").addEventListener("click", () => native("openExternal", {url: u.apkUrl}));
+        $("updDl").addEventListener("click", () => {
+          native("openExternal", {url: u.apkUrl}).catch(e => toast(e.message));
+        });
       } else {
-        $("updStatus").textContent = "أنت على أحدث نسخة (" + (u.version || "1.1.0") + ").";
+        st.textContent = "أنت على أحدث نسخة (" + (u.version || APP_VERSION) + ").";
       }
     } catch (e) {
-      $("updStatus").textContent = "تعذر التحقق: " + e.message;
+      if (st.isConnected) st.textContent = "تعذر التحقق: " + e.message;
     }
   };
   $("updCheck").addEventListener("click", check);
+  focusEl($("updCheck"));
   check();
 }
 
 // ---------- detail ----------
+let detailSeq = 0;
 async function openDetail(item, season) {
+  const seq = ++detailSeq;
   state.season = season || 1;
   const d = $("detail");
   d.classList.remove("hidden");
-  d.innerHTML = '<button class="backbtn" id="detailBack">‹ رجوع</button><div class="loading">جارٍ جلب التفاصيل والسيرفرات…</div>';
+  d.innerHTML = '<button class="backbtn" id="detailBack">‹ رجوع</button>' +
+    '<div class="loading"><span class="spinner"></span><span>جارٍ جلب التفاصيل والسيرفرات…</span></div>';
   $("detailBack").addEventListener("click", closeDetail);
+  focusEl($("detailBack"));
   try {
     const detail = await native("detail", {item, season: state.season});
+    if (seq !== detailSeq) return;
     state.detail = detail;
     state.episodes = detail.episodes || [];
     state.servers = detail.servers || [];
     renderDetail(item, detail);
   } catch (e) {
+    if (seq !== detailSeq) return;
     d.innerHTML = '<button class="backbtn" id="detailBack">‹ رجوع</button><div class="error">' + esc(e.message) + "</div>";
     $("detailBack").addEventListener("click", closeDetail);
+    focusEl($("detailBack"));
   }
 }
-function closeDetail() { $("detail").classList.add("hidden"); }
+function closeDetail() {
+  detailSeq++;
+  $("detail").classList.add("hidden");
+}
 function renderDetail(item, detail) {
   const it = detail.item || item;
   const seasons = detail.seasons || 0;
   let html = '<button class="backbtn" id="detailBack">‹ رجوع</button>';
   html += '<div class="head">' +
-    (it.poster ? '<img class="poster" src="' + esc(it.poster) + '" alt="">' : '<div class="poster noimg" style="display:flex;align-items:center;justify-content:center;font-size:44px">🎬</div>') +
-    "<div><h2>" + esc(it.title) + "</h2>" +
-    '<div class="m" style="color:var(--muted)">' + esc(SOURCE_NAME[it.source] || it.source) + " • " +
-    esc(KIND_NAME[it.kind] || it.kind) + (it.year ? " • " + esc(it.year) : "") +
-    (it.rating ? " • ★ " + esc(it.rating) : "") + "</div>" +
+    (it.poster ? '<img class="poster" src="' + esc(it.poster) + '" alt="">' : '<div class="poster poster-fallback">🎬</div>') +
+    '<div class="info"><h2>' + esc(it.title) + '</h2>' +
+    '<div class="detail-meta"><span>' + esc(SOURCE_NAME[it.source] || it.source) + "</span><span>•</span><span>" +
+    esc(KIND_NAME[it.kind] || it.kind) + "</span>" +
+    (it.year ? "<span>•</span><span>" + esc(it.year) + "</span>" : "") +
+    (it.rating ? "<span>•</span><span>★ " + esc(it.rating) + "</span>" : "") +
+    "</div>" +
     (it.desc ? '<p class="desc">' + esc(it.desc) + "</p>" : "") + "</div></div>";
   if (seasons > 1 || (seasons === 1 && state.episodes.length)) {
     html += '<div class="section-title">المواسم</div><div class="btnrow" id="seasonRow">' +
@@ -235,9 +295,9 @@ function renderDetail(item, detail) {
   if (state.servers.length) {
     html += state.servers.map((s, i) => '<button class="server-btn" data-server="' + i + '">' + esc(s.name) + "</button>").join("");
   } else if (state.episodes.length) {
-    html += '<span style="color:var(--muted)">اختر حلقة لعرض سيرفراتها</span>';
+    html += '<span class="muted-note">اختر حلقة لعرض سيرفراتها</span>';
   } else {
-    html += '<span style="color:var(--muted)">لا سيرفرات متاحة لهذا العمل حاليًا</span>';
+    html += '<span class="muted-note">لا سيرفرات متاحة لهذا العمل حاليًا</span>';
   }
   html += "</div>";
   $("detail").innerHTML = html;
@@ -249,17 +309,25 @@ function renderDetail(item, detail) {
   if (eg) eg.querySelectorAll("[data-ep]").forEach(b =>
     b.addEventListener("click", () => openEpisode(state.episodes[Number(b.dataset.ep)])));
   const sv = $("serverRow");
+  let primary = sv ? sv.querySelector(".server-btn") : null;
+  if (!primary && eg && eg.querySelector("button")) primary = eg.querySelector("button");
+  if (!primary) primary = $("detailBack");
   if (sv) sv.querySelectorAll("[data-server]").forEach(b =>
     b.addEventListener("click", () => playFromServers(it, state.servers, Number(b.dataset.server))));
+  focusEl(primary);
 }
 async function openEpisode(ep) {
-  // vidsrc episodes carry season/episode numbers; others are posts with own servers
   if (ep.source === "vidsrc") {
+    const seq = ++detailSeq;
     const d = $("detail");
-    d.innerHTML = '<button class="backbtn" id="detailBack">‹ رجوع</button><div class="loading">جارٍ جلب سيرفرات الحلقة…</div>';
+    d.classList.remove("hidden");
+    d.innerHTML = '<button class="backbtn" id="detailBack">‹ رجوع للحلقات</button>' +
+      '<div class="loading"><span class="spinner"></span><span>جارٍ جلب سيرفرات الحلقة…</span></div>';
     $("detailBack").addEventListener("click", () => openDetail(state.detail.item, state.season));
+    focusEl($("detailBack"));
     try {
       const servers = await native("servers", {item: ep, season: ep.season || state.season, episode: ep.episode || 1});
+      if (seq !== detailSeq) return;
       state.servers = servers;
       let html = '<button class="backbtn" id="detailBack">‹ رجوع للحلقات</button><h2>' + esc(ep.title) + "</h2>";
       html += '<div class="section-title">سيرفرات المشاهدة (' + servers.length + ')</div><div class="btnrow" id="serverRow">' +
@@ -268,7 +336,8 @@ async function openEpisode(ep) {
       $("detailBack").addEventListener("click", () => openDetail(state.detail.item, state.season));
       $("serverRow").querySelectorAll("[data-server]").forEach(b =>
         b.addEventListener("click", () => playFromServers(ep, servers, Number(b.dataset.server))));
-    } catch (e) { toast(e.message); }
+      focusEl($("serverRow").querySelector(".server-btn") || $("detailBack"));
+    } catch (e) { if (seq === detailSeq) toast(e.message); }
   } else {
     openDetail(ep, 1);
   }
@@ -278,9 +347,13 @@ async function openEpisode(ep) {
 const video = $("video");
 async function playFromServers(item, servers, startIdx) {
   state.playItem = item; state.playServers = servers;
+  state.serverTries = 0; state.currentServerName = "";
+  $("playerMenu").classList.add("hidden");
   $("player").classList.remove("hidden");
   $("playerTitle").textContent = item.title;
+  $("playerQuality").textContent = "";
   $("epsBtn").classList.toggle("hidden", !state.episodes.length);
+  focusEl($("playPause"));
   await tryServer(startIdx, 0);
 }
 async function tryServer(idx, tried) {
@@ -289,15 +362,16 @@ async function tryServer(idx, tried) {
     playerMsg("تعذر التشغيل من كل السيرفرات المجربة. جرّب سيرفرًا آخر من زر السيرفرات.");
     return;
   }
-  state.serverIdx = idx;
+  state.serverIdx = idx; state.serverTries = tried;
   const s = servers[idx];
+  state.currentServerName = s.name;
   playerMsg("جارٍ استخراج البث من " + s.name + "…");
   try {
     const ex = await native("extract", {url: s.url, referer: s.referer || ""});
     const streams = ex.streams || [];
     if (!streams.length) throw new Error(ex.error || "لا بث مباشر");
-    // prefer HLS, then file, then DASH
-    streams.sort((a, b) => ({hls:0, file:1, dash:2}[a.type] - {hls:0, file:1, dash:2}[b.type]));
+    const order = {hls:0, file:1, dash:2};
+    streams.sort((a, b) => order[a.type] - order[b.type]);
     playStream(streams[0], s.name);
   } catch (e) {
     if (tried < 5 && idx + 1 < servers.length) {
@@ -308,46 +382,71 @@ async function tryServer(idx, tried) {
     }
   }
 }
-function playStream(stream, serverName) {
+function playStream(stream) {
   state.variants = (stream.variants || []).slice();
   state.audios = stream.audios || [];
   $("audioBtn").classList.toggle("hidden", !state.audios.length);
   let src = stream.proxy, label = "";
   if (state.variants.length) {
-    // start at the lowest quality to save data
     src = state.variants[0].proxy;
     label = state.variants[0].label;
   } else if (stream.type === "hls") label = "HLS";
   else if (stream.type === "dash") label = "DASH";
   else label = "مباشر";
   state.currentQuality = label;
-  updateQualityLabel(serverName);
+  updateQualityLabel();
+  video.className = FITS[state.fitIdx][1];
   video.src = src;
   video.play().catch(() => {});
   playerMsg("");
 }
-function updateQualityLabel(serverName) {
+function updateQualityLabel() {
   $("playerQuality").textContent = state.currentQuality || "";
-  if (serverName) $("playerTitle").textContent = state.playItem.title + " — " + serverName;
+  const base = state.playItem ? state.playItem.title : "";
+  $("playerTitle").textContent = state.currentServerName
+    ? base + " — " + state.currentServerName : base;
 }
 function playerMsg(m) { $("playerMsg").textContent = m || ""; }
 function closePlayer() {
-  video.pause(); video.removeAttribute("src"); video.load();
   $("player").classList.add("hidden");
   $("playerMenu").classList.add("hidden");
+  playerMsg("");
+  video.pause();
+  video.removeAttribute("src");
+  try { video.load(); } catch (e) {}
+}
+let menuOpener = null;
+function hideMenu(restore) {
+  const menu = $("playerMenu");
+  if (menu.classList.contains("hidden")) return;
+  menu.classList.add("hidden");
+  if (restore && menuOpener && menuOpener.isConnected && menuOpener.getClientRects().length) {
+    try { menuOpener.focus({preventScroll: true}); } catch (e) {}
+  }
+  menuOpener = null;
 }
 function showMenu(title, entries) {
   const menu = $("playerMenu");
-  menu.innerHTML = "<b>" + esc(title) + "</b>" + entries.map((e, i) =>
-    '<button data-i="' + i + '"' + (e.active ? ' class="active"' : "") + ">" + esc(e.label) + "</button>").join("");
+  menuOpener = document.activeElement;
+  menu.innerHTML = '<div class="menu-head"><b>' + esc(title) + '</b>' +
+    '<button class="menu-close" data-close aria-label="إغلاق">✕</button></div>' +
+    entries.map((e, i) =>
+      '<button data-i="' + i + '"' + (e.active ? ' class="active"' : "") + ">" + esc(e.label) + "</button>").join("");
+  menu.scrollTop = 0;
   menu.classList.remove("hidden");
-  menu.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
-    menu.classList.add("hidden");
-    entries[Number(b.dataset.i)].fn();
+  menu.querySelector("[data-close]").addEventListener("click", () => hideMenu(true));
+  menu.querySelectorAll("button[data-i]").forEach(b => b.addEventListener("click", () => {
+    const entry = entries[Number(b.dataset.i)];
+    hideMenu(false);
+    entry.fn();
   }));
+  requestAnimationFrame(() => {
+    const first = menu.querySelector("button[data-i]") || menu.querySelector("button");
+    if (first && !menu.classList.contains("hidden")) try { first.focus({preventScroll: true}); } catch (e) {}
+  });
 }
 $("playerBack").addEventListener("click", closePlayer);
-$("playPause").addEventListener("click", () => video.paused ? video.play() : video.pause());
+$("playPause").addEventListener("click", () => { if (video.paused) video.play().catch(() => {}); else video.pause(); });
 video.addEventListener("play", () => $("playPause").textContent = "⏸");
 video.addEventListener("pause", () => $("playPause").textContent = "▶");
 $("seekBack").addEventListener("click", () => video.currentTime = Math.max(0, video.currentTime - 10));
@@ -355,6 +454,7 @@ $("seekFwd").addEventListener("click", () => video.currentTime = Math.min(video.
 $("muteBtn").addEventListener("click", () => {
   video.muted = !video.muted;
   $("muteBtn").textContent = video.muted ? "🔇" : "🔊";
+  $("muteBtn").title = video.muted ? "إلغاء الكتم" : "كتم الصوت";
 });
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75, 0.5];
 let speedIdx = 0;
@@ -377,24 +477,24 @@ $("qualityBtn").addEventListener("click", () => {
       const t = video.currentTime, wasPaused = video.paused;
       state.currentQuality = v.label;
       updateQualityLabel();
-      video.src = v.proxy;
       video.addEventListener("loadedmetadata", function once() {
         video.removeEventListener("loadedmetadata", once);
         try { video.currentTime = t; } catch (e) {}
         if (!wasPaused) video.play().catch(() => {});
       });
+      video.src = v.proxy;
     }
   })));
 });
 $("audioBtn").addEventListener("click", () => {
-  showMenu("المسارات الصوتية", state.audios.map(a => ({
+  showMenu("المسارات الصوتية", state.audios.length ? state.audios.map(a => ({
     label: (a.name || a.lang || "صوت"), active: false,
     fn: () => toast("المسار الصوتي يُختار تلقائيًا داخل البث في هذا المشغل")
-  })));
+  })) : [{label:"لا مسارات إضافية", fn: () => {}}]);
 });
 $("serversBtn").addEventListener("click", () => {
   showMenu("السيرفرات", state.playServers.map((s, i) => ({
-    label: s.name, active: i === state.serverIdx, fn: () => tryServer(i, 99)
+    label: s.name, active: i === state.serverIdx, fn: () => tryServer(i, 0)
   })));
 });
 $("epsBtn").addEventListener("click", () => {
@@ -404,8 +504,12 @@ $("epsBtn").addEventListener("click", () => {
   })));
 });
 $("fsBtn").addEventListener("click", () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if (video.requestFullscreen) video.requestFullscreen();
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  if (video.webkitDisplayingFullscreen && video.webkitExitFullscreen) { video.webkitExitFullscreen(); return; }
+  if (typeof video.webkitEnterFullscreen === "function") {
+    try { video.webkitEnterFullscreen(); return; } catch (e) {}
+  }
+  if (video.requestFullscreen) video.requestFullscreen().catch(() => {});
 });
 function fmt(t) {
   if (!isFinite(t)) return "0:00";
@@ -416,7 +520,6 @@ function fmt(t) {
 video.addEventListener("timeupdate", () => {
   if (video.duration) $("seek").value = Math.round(video.currentTime / video.duration * 1000);
   $("timeLabel").textContent = fmt(video.currentTime) + " / " + fmt(video.duration);
-  // actual playing resolution beside the title when known
   if (video.videoHeight && !state.variants.length) {
     const q = video.videoHeight + "p";
     if (state.currentQuality !== q) { state.currentQuality = q; updateQualityLabel(); }
@@ -426,8 +529,14 @@ $("seek").addEventListener("input", () => {
   if (video.duration) video.currentTime = $("seek").value / 1000 * video.duration;
 });
 video.addEventListener("error", () => {
-  if (!$("player").classList.contains("hidden"))
+  if (!video.getAttribute("src")) return;
+  if ($("player").classList.contains("hidden")) return;
+  if (state.serverIdx + 1 < state.playServers.length && state.serverTries < 5) {
+    playerMsg("خطأ في تشغيل هذا البث — تجربة سيرفر آخر…");
+    tryServer(state.serverIdx + 1, state.serverTries + 1);
+  } else {
     playerMsg("خطأ في تشغيل هذا البث — جرّب جودة أخرى أو سيرفرًا آخر.");
+  }
 });
 
 // ---------- chrome ----------
@@ -436,6 +545,7 @@ function syncNav() {
     b.classList.toggle("active", b.dataset.view === state.view));
 }
 document.querySelectorAll(".navbtn").forEach(b => b.addEventListener("click", () => {
+  hideMenu(false);
   const v = b.dataset.view;
   if (v === "home") showHome(false);
   else if (v === "movie" || v === "series") showKind(v, false);
@@ -448,61 +558,95 @@ function renderSourceSelect() {
   sel.value = state.source;
 }
 $("sourceSelect").addEventListener("change", () => {
-  state.source = $("sourceSelect").value; state.page = 1;
-  if (state.view === "updates") state.view = "home";
+  state.source = $("sourceSelect").value;
+  writeStore("tms-source", state.source);
+  state.page = 1;
+  if (state.view === "updates") { state.view = "home"; $("controls").classList.remove("hidden"); }
   syncNav();
   loadPage(false, false);
 });
 $("searchBtn").addEventListener("click", doSearch);
-$("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
+$("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } });
+$("searchInput").addEventListener("search", () => { if ($("searchInput").value.trim() !== state.query) doSearch(); });
 function doSearch() {
   state.query = $("searchInput").value.trim();
   state.page = 1;
-  if (state.view === "updates") state.view = "home";
+  if (state.view === "updates") { state.view = "home"; $("controls").classList.remove("hidden"); }
   syncNav();
   loadPage(false, false);
 }
 $("typeFilter").addEventListener("change", () => {
   const v = $("typeFilter").value;
   state.kind = v; state.page = 1; state.query = ""; $("searchInput").value = "";
-  if (v === "movie" || v === "series") state.view = v;
+  state.view = (v === "movie" || v === "series") ? v : "home";
+  if (state.view === "home") $("controls").classList.remove("hidden");
   syncNav();
   loadPage(false, false);
 });
 $("moreBtn").addEventListener("click", () => { state.page++; loadPage(true, false); });
 $("refreshBtn").addEventListener("click", async () => {
+  const btn = $("refreshBtn");
+  btn.classList.add("spin");
+  setTimeout(() => btn.classList.remove("spin"), 720);
   clearCache();
   toast("تم مسح الذاكرة — جلب المضاف حديثًا");
+  if (state.view === "updates") { showUpdates(); return; }
   if (state.view === "home" && !state.query) showHome(true);
   else { state.page = 1; loadPage(false, true); }
 });
-const THEMES = ["dark", "light", "calm"];
+function applyTheme(next) {
+  document.documentElement.dataset.theme = next;
+  $("themeBtn").textContent = THEME_ICON[next] || "◐";
+  $("themeBtn").title = "الوضع: " + (THEME_NAME[next] || next);
+  $("themeBtn").setAttribute("aria-label", "تبديل الثيم (الحالي: " + (THEME_NAME[next] || next) + ")");
+}
 $("themeBtn").addEventListener("click", () => {
   const cur = document.documentElement.dataset.theme || "dark";
   const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("tms-theme", next); } catch (e) {}
-  toast(next === "dark" ? "أسود داكن" : next === "light" ? "أبيض ناصع" : "هادئ رمادي كحلي");
+  applyTheme(next);
+  writeStore("tms-theme", next);
+  toast(THEME_NAME[next]);
 });
 $("displayBtn").addEventListener("click", () => {
   const tv = document.body.classList.toggle("tv");
   $("displayBtn").textContent = tv ? "📺" : "📱";
-  try { localStorage.setItem("tms-tv", tv ? "1" : "0"); } catch (e) {}
+  $("displayBtn").title = "طريقة العرض: " + (tv ? "شاشة" : "جوال");
+  writeStore("tms-tv", tv ? "1" : "0");
   toast(tv ? "عرض شاشة" : "عرض جوال");
 });
 try {
-  const th = localStorage.getItem("tms-theme");
-  if (th) document.documentElement.dataset.theme = th;
-  if (localStorage.getItem("tms-tv") === "1") { document.body.classList.add("tv"); $("displayBtn").textContent = "📺"; }
+  const th = readStore("tms-theme");
+  applyTheme(THEMES.includes(th) ? th : "dark");
+  if (readStore("tms-tv") === "1") {
+    document.body.classList.add("tv");
+    $("displayBtn").textContent = "📺";
+    $("displayBtn").title = "طريقة العرض: شاشة";
+  }
 } catch (e) {}
 
-// D-pad / remote: arrow keys move focus spatially among visible focusables
+// D-pad / remote: arrow keys move focus spatially among visible focusables in the active layer
+function isNavVisible(el) {
+  if (el.disabled) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+}
+function navScope() {
+  if (!$("player").classList.contains("hidden")) return $("player");
+  if (!$("detail").classList.contains("hidden")) return $("detail");
+  return document.body;
+}
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (window.__back && window.__back()) e.preventDefault();
+    return;
+  }
   if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
-  const els = Array.from(document.querySelectorAll("button, input, select, .card"))
-    .filter(el => el.offsetParent !== null);
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
+  const els = Array.from(navScope().querySelectorAll("button, input, select, a[href]"))
+    .filter(isNavVisible);
   const cur = document.activeElement;
-  if (!els.includes(cur)) { if (els[0]) els[0].focus(); return; }
+  if (!els.includes(cur)) { if (els[0]) { e.preventDefault(); els[0].focus(); } return; }
   const r = cur.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   let best = null, bestScore = Infinity;
@@ -524,7 +668,7 @@ document.addEventListener("keydown", e => {
 });
 
 window.__back = () => {
-  if (!$("playerMenu").classList.contains("hidden")) { $("playerMenu").classList.add("hidden"); return true; }
+  if (!$("playerMenu").classList.contains("hidden")) { hideMenu(true); return true; }
   if (!$("player").classList.contains("hidden")) { closePlayer(); return true; }
   if (!$("detail").classList.contains("hidden")) { closeDetail(); return true; }
   return false;

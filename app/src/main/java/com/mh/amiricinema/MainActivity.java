@@ -49,13 +49,7 @@ public class MainActivity extends Activity {
                 hideSystemUi();
             }
             @Override public void onHideCustomView() {
-                if (customView == null) return;
-                holder.removeView(customView);
-                customView = null;
-                web.setVisibility(View.VISIBLE);
-                if (customCallback != null) customCallback.onCustomViewHidden();
-                customCallback = null;
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                exitCustomView();
             }
         });
         Engine engine = new Engine(this, web);
@@ -73,9 +67,19 @@ public class MainActivity extends Activity {
             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
+    private void exitCustomView() {
+        if (customView == null) return;
+        holder.removeView(customView);
+        customView = null;
+        web.setVisibility(View.VISIBLE);
+        if (customCallback != null) customCallback.onCustomViewHidden();
+        customCallback = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
     @Override public void onBackPressed() {
         if (customView != null) {
-            web.evaluateJavascript("document.exitFullscreen&&document.exitFullscreen()", null);
+            exitCustomView();
             return;
         }
         web.evaluateJavascript("window.__back?window.__back():false", v -> {

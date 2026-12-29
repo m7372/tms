@@ -45,9 +45,9 @@
 
 ## البناء
 
-المتطلبات: Python 3، JDK 17، Android SDK فيه `platforms/android-35/android.jar`
-وأدوات build-tools ‏(aapt2 وd8 وzipalign وapksigner). الأيقونة محفوظة
-`tools/icon.b64` وتُولّد ملفاتها عند البناء.
+المتطلبات: Python 3، JDK 17، Android SDK فيه `android.jar` وأدوات build-tools
+(`d8.jar` و`apksigner.jar`). البناء لا يحتاج Gradle ولا aapt2: ملف البيان والموارد
+يُبنيان بـ Python. الأيقونة محفوظة `tools/icon.b64` وتُولّد ملفاتها عند البناء.
 
 ```bash
 python3 tools/build_apk.py
@@ -58,4 +58,4 @@ python3 tools/build_apk.py
 
 ## التثبيت
 
-الملف الجاهز في جذر المستودع: `AmiriCinema.apk` (النسخة 1.1.0).
+الملف الجاهز في جذر المستودع: `AmiriCinema.apk` (النسخة 1.2.0).

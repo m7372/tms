@@ -2,72 +2,79 @@
 <html lang="ar" dir="rtl" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>الأميري سينما</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="topbar">
-  <div class="brand"><span class="play-mark"></span> الأميري سينما</div>
-  <nav id="mainnav">
+  <div class="brand"><span class="play-mark" aria-hidden="true"></span><span>الأميري سينما</span></div>
+  <nav id="mainnav" aria-label="التنقل الرئيسي">
     <button data-view="home" class="navbtn active">الرئيسية</button>
     <button data-view="movie" class="navbtn">أفلام</button>
     <button data-view="series" class="navbtn">مسلسلات</button>
     <button data-view="updates" class="navbtn">التحديثات</button>
   </nav>
   <div class="tools">
-    <button id="displayBtn" title="طريقة العرض: جوال / شاشة">📱</button>
-    <button id="themeBtn" title="الوضع: أسود / أبيض / هادئ">◐</button>
-    <button id="refreshBtn" title="تحديث المضاف حديثًا">⟳</button>
+    <button id="displayBtn" title="طريقة العرض: جوال / شاشة" aria-label="طريقة العرض">📱</button>
+    <button id="themeBtn" title="الوضع: أسود / أبيض / هادئ" aria-label="تبديل الثيم">◐</button>
+    <button id="refreshBtn" title="تحديث المضاف حديثًا" aria-label="تحديث">⟳</button>
   </div>
 </header>
 
-<section id="controls">
-  <label id="sourceWrap" title="اختيار المصدر"><span class="source-icon">▾</span><span>المصدر</span><select id="sourceSelect" aria-label="اختيار المصدر"></select></label>
+<section id="controls" aria-label="البحث والتصفية">
+  <label id="sourceWrap" title="اختيار المصدر">
+    <span class="field-caption">المصدر</span>
+    <select id="sourceSelect" aria-label="اختيار المصدر"></select>
+  </label>
   <div id="searchRow">
-    <input id="searchInput" type="search" placeholder="ابحث عن فيلم أو مسلسل…">
-    <button id="searchBtn">بحث</button>
-    <select id="typeFilter" title="فلتر النوع">
-      <option value="all">الكل</option>
-      <option value="movie">أفلام</option>
-      <option value="series">مسلسلات</option>
-      <option value="episode">حلقات</option>
-    </select>
+    <input id="searchInput" type="search" placeholder="ابحث عن فيلم أو مسلسل…" aria-label="بحث" autocomplete="off" enterkeyhint="search">
+    <button id="searchBtn" class="primary">بحث</button>
   </div>
+  <select id="typeFilter" title="فلتر النوع" aria-label="فلتر النوع">
+    <option value="all">كل الأنواع</option>
+    <option value="movie">أفلام</option>
+    <option value="series">مسلسلات</option>
+    <option value="episode">حلقات</option>
+  </select>
 </section>
 
-<main id="content"><div class="loading">جارٍ التحميل…</div></main>
+<main id="content"><div class="loading"><span class="spinner"></span><span>جارٍ التحميل…</span></div></main>
 <button id="moreBtn" class="hidden">المزيد</button>
 
-<div id="detail" class="overlay hidden"></div>
+<div id="detail" class="overlay hidden" role="dialog" aria-label="التفاصيل"></div>
 
-<div id="player" class="overlay hidden">
+<div id="player" class="overlay hidden" role="dialog" aria-label="المشغل">
   <div id="playerTop">
     <button id="playerBack">‹ رجوع</button>
     <div id="playerTitle"></div>
     <div id="playerQuality"></div>
   </div>
-  <video id="video" playsinline controls></video>
+  <div id="videoWrap"><video id="video" playsinline controls></video></div>
   <div id="playerBar">
-    <button id="seekBack">⏪ 10</button>
-    <button id="playPause">▶</button>
-    <button id="seekFwd">10 ⏩</button>
-    <input id="seek" type="range" min="0" max="1000" value="0">
-    <span id="timeLabel">0:00 / 0:00</span>
-    <button id="speedBtn">1x</button>
-    <button id="muteBtn">🔊</button>
-    <button id="qualityBtn">الجودة</button>
-    <button id="audioBtn" class="hidden">الصوت</button>
-    <button id="fitBtn">الأبعاد</button>
-    <button id="serversBtn">السيرفرات</button>
-    <button id="epsBtn" class="hidden">الحلقات</button>
-    <button id="fsBtn">⛶</button>
+    <div class="seek-row">
+      <span id="timeLabel">0:00 / 0:00</span>
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="التقدم">
+    </div>
+    <div class="ctrl-row">
+      <button id="seekBack" title="إرجاع 10 ثوانٍ">⏪ 10</button>
+      <button id="playPause" class="play-btn" title="تشغيل / إيقاف" aria-label="تشغيل أو إيقاف">▶</button>
+      <button id="seekFwd" title="تقديم 10 ثوانٍ">10 ⏩</button>
+      <button id="speedBtn" title="سرعة التشغيل">1x</button>
+      <button id="muteBtn" title="كتم الصوت" aria-label="كتم الصوت">🔊</button>
+      <button id="qualityBtn">الجودة</button>
+      <button id="audioBtn" class="hidden">الصوت</button>
+      <button id="fitBtn">الأبعاد</button>
+      <button id="serversBtn">السيرفرات</button>
+      <button id="epsBtn" class="hidden">الحلقات</button>
+      <button id="fsBtn" title="ملء الشاشة" aria-label="ملء الشاشة">⛶</button>
+    </div>
   </div>
   <div id="playerMenu" class="hidden"></div>
-  <div id="playerMsg"></div>
+  <div id="playerMsg" aria-live="polite"></div>
 </div>
 
-<div id="toast" class="hidden"></div>
+<div id="toast" class="hidden" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
 </html>
