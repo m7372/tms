@@ -5,12 +5,16 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.*;
 import android.webkit.*;
+import android.widget.TextView;
+import java.util.*;
 
 public class MainActivity extends Activity {
     private WebView web;
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private FrameLayoutHolder holder;
+    private WebView embedWeb;
+    private android.widget.FrameLayout embedRoot;
 
     private static class FrameLayoutHolder extends android.widget.FrameLayout {
         FrameLayoutHolder(android.content.Context c) { super(c); }
@@ -39,7 +43,17 @@ public class MainActivity extends Activity {
                 return !(u.startsWith("file:///android_asset/") || u.startsWith("http://127.0.0.1"));
             }
         });
-        web.setWebChromeClient(new WebChromeClient() {
+        web.setWebChromeClient(chromeClient());
+        Engine engine = new Engine(this, web);
+        engine.startProxy();
+        web.addJavascriptInterface(engine, "Android");
+        holder.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(holder);
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    private WebChromeClient chromeClient() {
+        return new WebChromeClient() {
             @Override public void onShowCustomView(View view, CustomViewCallback cb) {
                 if (customView != null) { cb.onCustomViewHidden(); return; }
                 customView = view; customCallback = cb;
@@ -51,13 +65,67 @@ public class MainActivity extends Activity {
             @Override public void onHideCustomView() {
                 exitCustomView();
             }
+        };
+    }
+
+    public void openEmbed(String url, String referer) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+        closeEmbed();
+        try {
+            web.evaluateJavascript("(function(){var v=document.getElementById('video');if(v){try{v.pause();}catch(e){}}})()", null);
+        } catch (Exception ignored) {}
+        embedWeb = new WebView(this);
+        embedWeb.setBackgroundColor(Color.BLACK);
+        WebSettings es = embedWeb.getSettings();
+        es.setJavaScriptEnabled(true);
+        es.setDomStorageEnabled(true);
+        es.setMediaPlaybackRequiresUserGesture(false);
+        es.setLoadWithOverviewMode(true);
+        es.setUseWideViewPort(true);
+        es.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        es.setUserAgentString(Net.UA);
+        es.setCacheMode(WebSettings.LOAD_DEFAULT);
+        es.setJavaScriptCanOpenWindowsAutomatically(false);
+        es.setSupportMultipleWindows(false);
+        embedWeb.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                String u = req.getUrl().toString();
+                return !(u.startsWith("http://") || u.startsWith("https://") || u.startsWith("about:blank") || u.startsWith("data:"));
+            }
         });
-        Engine engine = new Engine(this, web);
-        engine.startProxy();
-        web.addJavascriptInterface(engine, "Android");
-        holder.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        setContentView(holder);
-        web.loadUrl("file:///android_asset/index.html");
+        embedWeb.setWebChromeClient(chromeClient());
+        embedRoot = new android.widget.FrameLayout(this);
+        embedRoot.setBackgroundColor(Color.BLACK);
+        embedRoot.addView(embedWeb, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        TextView close = new TextView(this);
+        close.setText("✕");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(22);
+        close.setGravity(Gravity.CENTER);
+        close.setBackgroundColor(0xB0000000);
+        int sz = dp(44);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(sz, sz, Gravity.TOP | Gravity.START);
+        lp.setMargins(dp(8), dp(8), 0, 0);
+        close.setOnClickListener(v -> closeEmbed());
+        embedRoot.addView(close, lp);
+        holder.addView(embedRoot, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        Map<String, String> headers = new HashMap<>();
+        if (referer != null && !referer.isEmpty()) headers.put("Referer", referer);
+        headers.put("User-Agent", Net.UA);
+        embedWeb.loadUrl(url, headers);
+    }
+
+    public void closeEmbed() {
+        if (embedRoot == null) return;
+        if (customView != null) exitCustomView();
+        try { holder.removeView(embedRoot); } catch (Exception ignored) {}
+        try { embedWeb.stopLoading(); embedWeb.destroy(); } catch (Exception ignored) {}
+        embedRoot = null;
+        embedWeb = null;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     private void hideSystemUi() {
@@ -82,12 +150,28 @@ public class MainActivity extends Activity {
             exitCustomView();
             return;
         }
+        if (embedRoot != null) {
+            closeEmbed();
+            return;
+        }
         web.evaluateJavascript("window.__back?window.__back():false", v -> {
             if (!"true".equals(v)) finish();
         });
     }
 
-    @Override protected void onPause() { super.onPause(); if (web != null) web.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
-    @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
+    @Override protected void onPause() {
+        super.onPause();
+        if (embedWeb != null) embedWeb.onPause();
+        if (web != null) web.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (embedWeb != null) embedWeb.onResume();
+        if (web != null) web.onResume();
+    }
+    @Override protected void onDestroy() {
+        closeEmbed();
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
 }

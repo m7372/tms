@@ -1,6 +1,6 @@
 "use strict";
-const APP_VERSION = "1.2.0";
-const APP_VERSION_CODE = 4;
+const APP_VERSION = "1.3.0";
+const APP_VERSION_CODE = 5;
 const REPO_URL = "https://github.com/m7372/tms";
 const SOURCES = [
   {id:"vidsrc", name:"Vidsrc"},
@@ -10,7 +10,8 @@ const SOURCES = [
   {id:"faselhd", name:"فاصل HD"},
   {id:"topcineema", name:"توب سينما"},
   {id:"akwam", name:"أكوام"},
-  {id:"shahid4", name:"شاهد فور يو"}
+  {id:"shahid4", name:"شاهد فور يو"},
+  {id:"dfkz", name:"عربي بروس"}
 ];
 const SOURCE_NAME = {};
 SOURCES.forEach(s => SOURCE_NAME[s.id] = s.name);
@@ -26,7 +27,7 @@ const savedSource = readStore("tms-source");
 const state = {
   view:"home",
   source: SOURCES.some(s => s.id === savedSource) ? savedSource : "aloy",
-  kind:"all", page:1, query:"",
+  kind:"all", page:1, query:"", cat:"", cats:[],
   items:[], detail:null, season:1, episodes:[], servers:[],
   playItem:null, playServers:[], serverIdx:-1, serverTries:0, currentServerName:"",
   variants:[], audios:[], currentQuality:"", fitIdx:0
@@ -52,6 +53,15 @@ function native(method, args) {
     Android.call(id, JSON.stringify({method, args: args || {}}));
     setTimeout(() => { if (callbacks[id]) { delete callbacks[id]; reject(new Error("انتهت مهلة الطلب")); } }, 90000);
   });
+}
+function currentPort() {
+  try { return window.Android && Android.getPort ? Number(Android.getPort()) : 0; } catch (e) { return 0; }
+}
+function posterSrc(url) {
+  if (!url) return "";
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return url;
+  const p = currentPort();
+  return p ? url.replace(/^http:\/\/127\.0\.0\.1:\d+/, "http://127.0.0.1:" + p) : url;
 }
 
 // ---------- cache (5 days) ----------
@@ -98,10 +108,11 @@ function focusEl(el) {
 }
 
 // ---------- data ----------
-async function fetchList(source, kind, page, fresh) {
-  const key = "list:" + source + ":" + kind + ":" + page;
+async function fetchList(source, kind, page, fresh, cat) {
+  cat = cat || "";
+  const key = "list:" + source + ":" + kind + ":" + cat + ":" + page;
   if (!fresh) { const c = cacheGet(key); if (c) return c; }
-  const data = await native("list", {source, kind, page});
+  const data = await native("list", {source, kind, page, cat});
   cacheSet(key, data);
   return data;
 }
@@ -109,7 +120,7 @@ async function fetchList(source, kind, page, fresh) {
 // ---------- rendering ----------
 function cardHtml(it, idx) {
   const img = it.poster
-    ? '<img loading="lazy" src="' + esc(it.poster) + '" alt="">'
+    ? '<img loading="lazy" src="' + esc(posterSrc(it.poster)) + '" alt="">'
     : '<div class="noimg">🎬</div>';
   const meta = ['<span class="badge">' + esc(SOURCE_NAME[it.source] || it.source) + "</span>",
     '<span class="badge">' + esc(KIND_NAME[it.kind] || it.kind) + "</span>"];
@@ -150,18 +161,59 @@ content.addEventListener("error", e => {
 }, true);
 
 // ---------- views ----------
+function effectiveCatKind() {
+  if (state.kind === "movie" || state.kind === "series" || state.kind === "episode") return state.kind;
+  if (state.view === "movie" || state.view === "series") return state.view;
+  return "";
+}
+let catSeq = 0;
+async function loadCategories() {
+  const kind = effectiveCatKind();
+  const row = $("catRow");
+  if (!kind) { state.cats = []; state.cat = ""; row.classList.add("hidden"); row.innerHTML = ""; return; }
+  const seq = ++catSeq;
+  try {
+    const cats = await native("categories", {source: state.source, kind});
+    if (seq !== catSeq) return;
+    state.cats = cats || [];
+    if (!state.cats.some(c => c.id === state.cat)) state.cat = "";
+    renderCats();
+  } catch (e) {
+    if (seq !== catSeq) return;
+    state.cats = [];
+    row.classList.add("hidden");
+  }
+}
+function renderCats() {
+  const row = $("catRow");
+  const cats = state.cats || [];
+  if (!cats.length) { row.classList.add("hidden"); row.innerHTML = ""; return; }
+  row.classList.remove("hidden");
+  row.innerHTML = '<button class="chip' + (state.cat ? "" : " active") + '" data-cat="">الكل</button>' +
+    cats.map(c => '<button class="chip' + (c.id === state.cat ? " active" : "") + '" data-cat="' + esc(c.id) + '">' + esc(c.name) + "</button>").join("");
+}
+$("catRow").addEventListener("click", e => {
+  const b = e.target.closest("[data-cat]");
+  if (!b) return;
+  state.cat = b.dataset.cat || "";
+  state.page = 1; state.query = ""; $("searchInput").value = "";
+  renderCats();
+  loadPage(false, false);
+});
 async function showHome(fresh) {
-  state.view = "home"; state.kind = "all"; state.page = 1; state.query = "";
+  state.view = "home"; state.kind = "all"; state.page = 1; state.query = ""; state.cat = "";
   $("searchInput").value = ""; $("typeFilter").value = "all";
   syncNav();
   $("controls").classList.remove("hidden");
+  await loadCategories();
   await loadPage(false, fresh);
 }
 async function showKind(kind, fresh) {
-  state.view = kind; state.kind = kind; state.page = 1; state.query = "";
+  state.view = kind; state.kind = kind; state.page = 1; state.query = ""; state.cat = "";
   $("searchInput").value = ""; $("typeFilter").value = kind;
   syncNav();
   $("controls").classList.remove("hidden");
+  loadCategories();
   await loadPage(false, fresh);
 }
 let loadSeq = 0;
@@ -175,7 +227,7 @@ async function loadPage(append, fresh) {
     if (state.query) {
       items = await native("search", {source: state.source, q: state.query});
     } else {
-      items = await fetchList(state.source, state.kind, state.page, fresh);
+      items = await fetchList(state.source, state.kind, state.page, fresh, state.cat);
     }
     if (seq !== loadSeq) return;
     const tf = $("typeFilter").value;
@@ -202,6 +254,7 @@ async function loadPage(append, fresh) {
 async function showUpdates() {
   state.view = "updates"; syncNav();
   $("controls").classList.add("hidden"); $("moreBtn").classList.add("hidden");
+  $("catRow").classList.add("hidden");
   content.innerHTML =
     '<div class="update-box">' +
       '<div class="upd-head"><span class="play-mark" aria-hidden="true"></span>' +
@@ -274,7 +327,7 @@ function renderDetail(item, detail) {
   const seasons = detail.seasons || 0;
   let html = '<button class="backbtn" id="detailBack">‹ رجوع</button>';
   html += '<div class="head">' +
-    (it.poster ? '<img class="poster" src="' + esc(it.poster) + '" alt="">' : '<div class="poster poster-fallback">🎬</div>') +
+    (it.poster ? '<img class="poster" src="' + esc(posterSrc(it.poster)) + '" alt="">' : '<div class="poster poster-fallback">🎬</div>') +
     '<div class="info"><h2>' + esc(it.title) + '</h2>' +
     '<div class="detail-meta"><span>' + esc(SOURCE_NAME[it.source] || it.source) + "</span><span>•</span><span>" +
     esc(KIND_NAME[it.kind] || it.kind) + "</span>" +
@@ -356,6 +409,25 @@ async function playFromServers(item, servers, startIdx) {
   focusEl($("playPause"));
   await tryServer(startIdx, 0);
 }
+function isEmbedOnlyServer(s) {
+  if (!s) return false;
+  if (state.playItem && (state.playItem.source === "vidsrc" || state.playItem.source === "dfkz")) return true;
+  try {
+    const host = new URL(s.url).hostname.toLowerCase();
+    return /(^|\.)(abyssplayer\.com|vidtube\.one|vinovo\.to|playmogo\.com|uqload\.vc|hexload\.com)$/.test(host);
+  } catch (e) { return false; }
+}
+async function openEmbeddedPlayer(s) {
+  playerMsg("جارٍ فتح المشغل المدمج…");
+  try {
+    await native("embed", {url: s.url, referer: s.referer || ""});
+    playerMsg("المشغل المدمج مفتوح — استخدم زر الرجوع للعودة.");
+    return true;
+  } catch (e) {
+    toast("تعذر فتح المشغل المدمج: " + e.message);
+    return false;
+  }
+}
 async function tryServer(idx, tried) {
   const servers = state.playServers;
   if (idx >= servers.length) {
@@ -365,6 +437,12 @@ async function tryServer(idx, tried) {
   state.serverIdx = idx; state.serverTries = tried;
   const s = servers[idx];
   state.currentServerName = s.name;
+  if (isEmbedOnlyServer(s)) {
+    updateQualityLabel();
+    const ok = await openEmbeddedPlayer(s);
+    if (!ok) playerMsg("فشل فتح " + s.name + " — اختر سيرفرًا آخر من زر السيرفرات.");
+    return;
+  }
   playerMsg("جارٍ استخراج البث من " + s.name + "…");
   try {
     const ex = await native("extract", {url: s.url, referer: s.referer || ""});
@@ -374,10 +452,12 @@ async function tryServer(idx, tried) {
     streams.sort((a, b) => order[a.type] - order[b.type]);
     playStream(streams[0], s.name);
   } catch (e) {
-    if (tried < 5 && idx + 1 < servers.length) {
+    playerMsg("فشل استخراج البث (" + e.message + ") — فتح المشغل المدمج…");
+    const ok = await openEmbeddedPlayer(s);
+    if (!ok && tried < 5 && idx + 1 < servers.length) {
       playerMsg("فشل " + s.name + " (" + e.message + ") — تجربة السيرفر التالي…");
       await tryServer(idx + 1, tried + 1);
-    } else {
+    } else if (!ok) {
       playerMsg("فشل " + s.name + ": " + e.message + " — اختر سيرفرًا آخر من زر السيرفرات.");
     }
   }
@@ -560,9 +640,10 @@ function renderSourceSelect() {
 $("sourceSelect").addEventListener("change", () => {
   state.source = $("sourceSelect").value;
   writeStore("tms-source", state.source);
-  state.page = 1;
+  state.page = 1; state.cat = "";
   if (state.view === "updates") { state.view = "home"; $("controls").classList.remove("hidden"); }
   syncNav();
+  loadCategories();
   loadPage(false, false);
 });
 $("searchBtn").addEventListener("click", doSearch);
@@ -577,10 +658,11 @@ function doSearch() {
 }
 $("typeFilter").addEventListener("change", () => {
   const v = $("typeFilter").value;
-  state.kind = v; state.page = 1; state.query = ""; $("searchInput").value = "";
+  state.kind = v; state.page = 1; state.query = ""; state.cat = ""; $("searchInput").value = "";
   state.view = (v === "movie" || v === "series") ? v : "home";
   if (state.view === "home") $("controls").classList.remove("hidden");
   syncNav();
+  loadCategories();
   loadPage(false, false);
 });
 $("moreBtn").addEventListener("click", () => { state.page++; loadPage(true, false); });

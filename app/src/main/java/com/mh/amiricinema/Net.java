@@ -3,11 +3,28 @@ package com.mh.amiricinema;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.X509Certificate;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
+import javax.net.ssl.*;
 
 public final class Net {
     public static final String UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
+
+    private static SSLSocketFactory permissiveFactory() {
+        try {
+            TrustManager[] trustAll = new TrustManager[]{new X509TrustManager() {
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                public void checkClientTrusted(X509Certificate[] c, String a) {}
+                public void checkServerTrusted(X509Certificate[] c, String a) {}
+            }};
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(null, trustAll, new java.security.SecureRandom());
+            return sc.getSocketFactory();
+        } catch (Exception e) { return null; }
+    }
+    private static final SSLSocketFactory TLS = permissiveFactory();
+    private static final HostnameVerifier ANY_HOST = (host, session) -> true;
 
     public static final class Resp {
         public int status; public String body; public String finalUrl;
@@ -52,7 +69,13 @@ public final class Net {
     }
 
     public static HttpURLConnection open(String url, String referer, String postData) throws Exception {
+        url = cleanUrl(url);
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (c instanceof HttpsURLConnection && TLS != null) {
+            HttpsURLConnection hc = (HttpsURLConnection) c;
+            hc.setSSLSocketFactory(TLS);
+            hc.setHostnameVerifier(ANY_HOST);
+        }
         c.setConnectTimeout(20000); c.setReadTimeout(30000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", UA);
@@ -68,6 +91,7 @@ public final class Net {
         if (postData != null) {
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
             byte[] b = postData.getBytes(StandardCharsets.UTF_8);
             c.setRequestProperty("Content-Length", String.valueOf(b.length));
             try (OutputStream os = c.getOutputStream()) { os.write(b); }
@@ -110,5 +134,23 @@ public final class Net {
         u = unescape(u);
         if (u.startsWith("//")) return "https:" + u;
         try { return new URL(new URL(base), u).toString(); } catch (Exception e) { return u; }
+    }
+    /** Percent-encode non-ASCII/spaces so Arabic poster filenames and odd URLs are accepted. */
+    public static String cleanUrl(String u) {
+        if (u == null) return "";
+        StringBuilder sb = new StringBuilder(u.length() + 16);
+        for (int i = 0; i < u.length(); ) {
+            int cp = u.codePointAt(i); i += Character.charCount(cp);
+            boolean encode = cp <= 0x20 || cp >= 0x7f || "\"<>\\^`{|}".indexOf(cp) >= 0;
+            if (!encode) { sb.append((char) cp); continue; }
+            byte[] bytes = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8);
+            for (byte b : bytes) sb.append('%').append(Character.toUpperCase(Character.forDigit((b >> 4) & 15, 16)))
+                    .append(Character.toUpperCase(Character.forDigit(b & 15, 16)));
+        }
+        return sb.toString();
+    }
+    public static String origin(String url) {
+        try { URL u = new URL(cleanUrl(url)); return u.getProtocol() + "://" + u.getHost() + "/"; }
+        catch (Exception e) { return ""; }
     }
 }

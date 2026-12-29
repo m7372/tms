@@ -327,3 +327,30 @@ body.tv .row .card{flex-basis:clamp(140px,17vw,190px)}
   .ctrl-row button{min-height:36px;padding:5px 10px}
   #playerMenu{bottom:100px;max-height:60vh}
 }
+
+/* category chips */
+.cat-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+}
+.cat-row::-webkit-scrollbar { display: none; }
+.cat-row .chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #2a2a33);
+  background: var(--card, #17171f);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cat-row .chip.active {
+  background: var(--accent, #e50914);
+  border-color: var(--accent, #e50914);
+  color: #fff;
+  font-weight: 700;
+}

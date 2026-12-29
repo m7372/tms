@@ -23,19 +23,45 @@ public final class Engine {
     public Engine(Activity a, WebView w) { activity = a; web = w; }
 
     public void startProxy() {
-        pool.execute(() -> {
-            try {
-                server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
-                port = server.getLocalPort();
-                while (!server.isClosed()) {
-                    Socket s = server.accept();
-                    pool.execute(() -> handle(s));
-                }
-            } catch (Exception ignored) {}
-        });
+        try {
+            server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+            port = server.getLocalPort();
+            pool.execute(() -> {
+                try {
+                    while (!server.isClosed()) {
+                        Socket s = server.accept();
+                        pool.execute(() -> handle(s));
+                    }
+                } catch (Exception ignored) {}
+            });
+        } catch (Exception ignored) {}
     }
+    @JavascriptInterface
+    public int getPort() { return port; }
     public String proxyUrl(String url, String referer) {
         return "http://127.0.0.1:" + port + "/p?u=" + Net.enc(url) + "&r=" + Net.enc(referer == null ? "" : referer);
+    }
+    public String imageUrl(String url) {
+        String clean = Net.cleanUrl(url);
+        return "http://127.0.0.1:" + port + "/i?u=" + Net.enc(clean) + "&r=" + Net.enc(Net.origin(clean));
+    }
+    private void proxyPosters(Object data) {
+        if (data instanceof JSONArray) {
+            JSONArray a = (JSONArray) data;
+            for (int i = 0; i < a.length(); i++) proxyPosters(a.opt(i));
+        } else if (data instanceof JSONObject) {
+            JSONObject o = (JSONObject) data;
+            String poster = o.optString("poster");
+            if (poster.startsWith("http") && !poster.startsWith("http://127.0.0.1:")) {
+                try { o.put("poster", imageUrl(poster)); } catch (Exception ignored) {}
+            }
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                Object v = o.opt(k);
+                if (v instanceof JSONObject || v instanceof JSONArray) proxyPosters(v);
+            }
+        }
     }
 
     @JavascriptInterface
@@ -50,7 +76,10 @@ public final class Engine {
                 Object data;
                 switch (method) {
                     case "list":
-                        data = Sources.list(args.optString("source"), args.optString("kind", "all"), Math.max(1, args.optInt("page", 1)));
+                        data = Sources.list(args.optString("source"), args.optString("kind", "all"), Math.max(1, args.optInt("page", 1)), args.optString("cat", ""));
+                        break;
+                    case "categories":
+                        data = Sources.categories(args.optString("source"), args.optString("kind", "all"));
                         break;
                     case "search":
                         data = Sources.search(args.optString("source"), args.optString("q"));
@@ -61,6 +90,15 @@ public final class Engine {
                     case "servers":
                         data = Sources.servers(args.getJSONObject("item"), Math.max(1, args.optInt("season", 1)), Math.max(1, args.optInt("episode", 1)));
                         break;
+                    case "embed": {
+                        final String embedUrl = args.optString("url");
+                        final String embedRef = args.optString("referer");
+                        activity.runOnUiThread(() -> {
+                            if (activity instanceof MainActivity) ((MainActivity) activity).openEmbed(embedUrl, embedRef);
+                        });
+                        data = new JSONObject().put("ok", true);
+                        break;
+                    }
                     case "extract": {
                         JSONObject ex = Extractor.extract(args.optString("url"), args.optString("referer"));
                         JSONArray streams = ex.optJSONArray("streams");
@@ -99,6 +137,7 @@ public final class Engine {
                     }
                     default: throw new Exception("method غير معروف: " + method);
                 }
+                proxyPosters(data);
                 res.put("ok", true); res.put("data", data);
             } catch (Exception e) {
                 try { res.put("ok", false); res.put("error", e.getMessage() == null ? String.valueOf(e) : e.getMessage()); }
