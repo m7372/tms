@@ -135,6 +135,18 @@ public final class Engine {
                         data = new JSONObject().put("ok", true);
                         break;
                     }
+                    case "downloadUpdate": {
+                        final java.io.File apk = Updater.download(activity, args.optString("url"), args.optString("version"));
+                        final CountDownLatch latch = new CountDownLatch(1);
+                        final boolean[] started = {false};
+                        activity.runOnUiThread(() -> {
+                            try { started[0] = Updater.install(activity, apk); }
+                            finally { latch.countDown(); }
+                        });
+                        latch.await(5, TimeUnit.SECONDS);
+                        data = new JSONObject().put("ok", true).put("installStarted", started[0]).put("file", apk.getName());
+                        break;
+                    }
                     default: throw new Exception("method غير معروف: " + method);
                 }
                 proxyPosters(data);

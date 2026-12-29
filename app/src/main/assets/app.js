@@ -1,6 +1,6 @@
 "use strict";
-const APP_VERSION = "1.3.0";
-const APP_VERSION_CODE = 5;
+const APP_VERSION = "1.4.0";
+const APP_VERSION_CODE = 6;
 const REPO_URL = "https://github.com/m7372/tms";
 const SOURCES = [
   {id:"vidsrc", name:"Vidsrc"},
@@ -277,9 +277,27 @@ async function showUpdates() {
       if (!st.isConnected) return;
       if ((u.versionCode || 0) > APP_VERSION_CODE) {
         st.innerHTML = "يتوفر تحديث: <b>" + esc(u.version) + "</b><br>" + esc(u.notes || "") +
-          '<br><button id="updDl" style="margin-top:8px">تنزيل التحديث</button>';
-        $("updDl").addEventListener("click", () => {
-          native("openExternal", {url: u.apkUrl}).catch(e => toast(e.message));
+          '<br><button id="updDl" style="margin-top:8px">تحديث الآن</button>';
+        $("updDl").addEventListener("click", async () => {
+          const btn = $("updDl"), st2 = $("updStatus");
+          if (!btn) return;
+          btn.disabled = true;
+          if (st2) st2.textContent = "جارٍ تنزيل التحديث والتحقق من توقيعه…";
+          try {
+            const r = await native("downloadUpdate", {url: u.apkUrl, version: u.version || ""});
+            if (!st2) return;
+            if (r && r.installStarted) {
+              st2.innerHTML = "تم تنزيل التحديث. <b>أكمل التثبيت من نافذة النظام.</b>";
+              btn.textContent = "إعادة فتح المثبّت";
+            } else {
+              st2.innerHTML = "فعّل <b>السماح بتثبيت التطبيقات</b> من الإعدادات ثم ارجع واضغط الزر.";
+              btn.textContent = "تثبيت التحديث";
+            }
+            btn.disabled = false;
+          } catch (e) {
+            if (st2) st2.textContent = "تعذر التحديث: " + e.message;
+            btn.disabled = false;
+          }
         });
       } else {
         st.textContent = "أنت على أحدث نسخة (" + (u.version || APP_VERSION) + ").";

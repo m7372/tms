@@ -16,8 +16,8 @@ KEYSTORE = os.environ.get("TMS_KEYSTORE", os.path.expanduser("~/workspace/tools/
 KS_ALIAS = "tms"
 APP_PACKAGE = "com.mh.amiricinema"
 APP_LABEL = "الأميري سينما"
-APP_VERSION = "1.3.0"
-APP_VERSION_CODE = 5
+APP_VERSION = "1.4.0"
+APP_VERSION_CODE = 6
 APK_NAME = "AmiriCinema"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
@@ -40,6 +40,8 @@ ATTR_IDS = {
     "hardwareAccelerated": 16843475,
     "required": 16843406,
     "usesCleartextTraffic": 16844012,
+    "authorities": 16842776,
+    "grantUriPermissions": 16842779,
 }
 
 TYPE_REFERENCE = 0x01
@@ -155,7 +157,7 @@ def build_manifest():
         ("android", "targetSdkVersion", "int", 34),
     ])
     a.end("uses-sdk")
-    for perm in ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"):
+    for perm in ("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.REQUEST_INSTALL_PACKAGES"):
         a.start("uses-permission", [("android", "name", "str", perm)])
         a.end("uses-permission")
     for feature in ("android.software.leanback", "android.hardware.touchscreen"):
@@ -186,6 +188,13 @@ def build_manifest():
         a.end("category")
         a.end("intent-filter")
     a.end("activity")
+    a.start("provider", [
+        ("android", "name", "str", ".UpdateProvider"),
+        ("android", "authorities", "str", "com.mh.amiricinema.update"),
+        ("android", "exported", "bool", False),
+        ("android", "grantUriPermissions", "bool", True),
+    ])
+    a.end("provider")
     a.end("application")
     a.end("manifest")
     a.end_ns("android", ANDROID_NS)
