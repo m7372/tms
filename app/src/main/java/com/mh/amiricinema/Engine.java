@@ -122,7 +122,7 @@ public final class Engine {
                         break;
                     }
                     case "checkUpdate": {
-                        Net.Resp r = Net.fetch("https://raw.githubusercontent.com/m7372/tms/main/updates.json", "", null);
+                        Net.Resp r = Net.fetch("https://raw.githubusercontent.com/m7372/tms/main/updates.json?t=" + System.currentTimeMillis(), "", null);
                         data = new JSONObject(r.body);
                         break;
                     }

@@ -284,7 +284,9 @@ async function showUpdates() {
           btn.disabled = true;
           if (st2) st2.textContent = "جارٍ تنزيل التحديث والتحقق من توقيعه…";
           try {
-            const r = await native("downloadUpdate", {url: u.apkUrl, version: u.version || ""});
+            const bust = (u.version || "update") + "-" + Date.now();
+            const dlUrl = u.apkUrl + (u.apkUrl.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(bust);
+            const r = await native("downloadUpdate", {url: dlUrl, version: u.version || ""});
             if (!st2) return;
             if (r && r.installStarted) {
               st2.innerHTML = "تم تنزيل التحديث. <b>أكمل التثبيت من نافذة النظام.</b>";
