@@ -17,6 +17,10 @@ public final class Sources {
             case "aloy": return aloyList(kind, page);
             case "egybest": return egybestList(kind, page);
             case "egydead": return egydeadList(kind, page);
+            case "faselhd": return faselList(kind, page);
+            case "topcineema": return topList(kind, page);
+            case "akwam": return akwamList(kind, page);
+            case "shahid4": return shahidList(kind, page);
             default: throw new Exception("مصدر غير معروف: " + source);
         }
     }
@@ -27,6 +31,10 @@ public final class Sources {
             case "aloy": return aloySearch(q);
             case "egybest": return egybestSearch(q);
             case "egydead": return egydeadSearch(q);
+            case "faselhd": return faselSearch(q);
+            case "topcineema": return topSearch(q);
+            case "akwam": return akwamSearch(q);
+            case "shahid4": return shahidSearch(q);
             default: throw new Exception("مصدر غير معروف: " + source);
         }
     }
@@ -37,6 +45,10 @@ public final class Sources {
             case "aloy": return aloyDetail(item);
             case "egybest": return egybestDetail(item);
             case "egydead": return egydeadDetail(item);
+            case "faselhd": return faselDetail(item);
+            case "topcineema": return topDetail(item);
+            case "akwam": return akwamDetail(item);
+            case "shahid4": return shahidDetail(item);
             default: throw new Exception("مصدر غير معروف");
         }
     }
@@ -47,6 +59,10 @@ public final class Sources {
             case "aloy": return aloyServers(item.optString("slug"));
             case "egybest": return egybestServers(item.optString("id"));
             case "egydead": return egydeadDetail(item).optJSONArray("servers");
+            case "faselhd": return faselServers(item.optString("link"));
+            case "topcineema": return topServers(item);
+            case "akwam": return akwamServers(item.optString("link"));
+            case "shahid4": return ayServers(SHAHID, item.optString("slug"));
             default: return new JSONArray();
         }
     }
@@ -465,6 +481,389 @@ public final class Sources {
         JSONObject out = new JSONObject();
         out.put("item", item); out.put("seasons", 0);
         out.put("episodes", eps); out.put("servers", servers);
+        return out;
+    }
+
+    // ---------------- shared WP helpers ----------------
+    private static JSONObject wpItem(String source, JSONObject p, String kind) throws Exception {
+        JSONObject o = item(source, String.valueOf(p.optInt("id")),
+                p.optJSONObject("title") == null ? p.optString("slug") : p.optJSONObject("title").optString("rendered"),
+                wpPoster(p), kind);
+        o.put("slug", p.optString("slug")); o.put("link", p.optString("link"));
+        JSONArray ser = p.optJSONArray("series");
+        if (ser != null && ser.length() > 0) o.put("seriesTerm", ser.optInt(0));
+        Matcher em = Pattern.compile("الحلقة\\s*(\\d+)").matcher(o.optString("title"));
+        if (em.find()) o.put("episode", Integer.parseInt(em.group(1)));
+        return o;
+    }
+    private static boolean hasCat(JSONObject p, int[] cats) {
+        JSONArray c = p.optJSONArray("categories");
+        if (c == null) return false;
+        for (int i = 0; i < c.length(); i++) for (int x : cats) if (c.optInt(i) == x) return true;
+        return false;
+    }
+    private static JSONArray ayServers(String base, String slug) throws Exception {
+        if (slug == null || slug.isEmpty()) return new JSONArray();
+        Net.Resp r = Net.fetchRetry(base + "/watch/" + slug + "/servers/", base + "/", null, "ay-server-button", 3);
+        String doc = r.body == null ? "" : r.body;
+        JSONArray out = new JSONArray(); Set<String> seen = new HashSet<>();
+        Matcher m = Pattern.compile("<button\\b[^>]*class=\"[^\"]*ay-server-button[^\"]*\"([^>]*)>(.*?)</button>",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(doc);
+        while (m.find()) {
+            String attrs = m.group(1), inner = m.group(2);
+            String url = firstGroup(attrs, "data-server-url=[\"']([^\"']*)[\"']");
+            String emb = firstGroup(attrs, "data-server-embed=[\"']([^\"']*)[\"']");
+            String iframe = "";
+            if (!emb.isEmpty()) {
+                try {
+                    String dec = new String(android.util.Base64.decode(emb, android.util.Base64.DEFAULT), "UTF-8");
+                    iframe = firstGroup(dec, "<iframe\\b[^>]*\\bsrc=[\"']([^\"']+)[\"']");
+                } catch (Exception ignored) {}
+            }
+            String u = Net.abs(base, iframe.isEmpty() ? url : iframe);
+            if (u.isEmpty() || !u.startsWith("http") || !seen.add(u)) continue;
+            String label = Net.stripTags(inner).replace("▶", "").trim();
+            out.put(server(label.isEmpty() ? Net.host(u) : label, u, base + "/"));
+        }
+        return out;
+    }
+    private static JSONArray sortByEpisode(JSONArray in) throws Exception {
+        List<JSONObject> l = new ArrayList<>();
+        for (int i = 0; i < in.length(); i++) l.add(in.getJSONObject(i));
+        l.sort(Comparator.comparingInt(o -> o.optInt("episode", 9999)));
+        JSONArray out = new JSONArray();
+        for (JSONObject o : l) out.put(o);
+        return out;
+    }
+    private static String urlDecode(String s) {
+        try { return java.net.URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    // ---------------- FaselHD (WP REST + /watch data-watch) ----------------
+    private static final String FASEL = "https://faselhd.movizlands.com";
+    private static final int[] FASEL_MOVIE_CATS = {242,251,243,359,408,300,526,299,256,34581};
+    private static final int[] FASEL_SERIES_CATS = {26499,8554,9111,27854,28141,29489,8548,26500,27338,26511,29469,27339,29542,26907};
+    private static String faselKind(JSONObject p) {
+        if (hasCat(p, FASEL_SERIES_CATS)) return "episode";
+        if (hasCat(p, FASEL_MOVIE_CATS)) return "movie";
+        String t = p.optJSONObject("title") == null ? "" : p.optJSONObject("title").optString("rendered");
+        return t.contains("فيلم") ? "movie" : "episode";
+    }
+    private static JSONArray faselList(String kind, int page) throws Exception {
+        String q = "per_page=24&page=" + page + "&" + WP_FIELDS;
+        if ("movie".equals(kind)) q += "&categories=" + joinCats(FASEL_MOVIE_CATS);
+        else if ("series".equals(kind) || "episode".equals(kind)) q += "&categories=" + joinCats(FASEL_SERIES_CATS);
+        JSONArray posts = wpPosts(FASEL, q);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < posts.length(); i++) out.put(wpItem("faselhd", posts.getJSONObject(i), faselKind(posts.getJSONObject(i))));
+        return out;
+    }
+    private static String joinCats(int[] cats) {
+        StringBuilder sb = new StringBuilder();
+        for (int c : cats) { if (sb.length() > 0) sb.append(","); sb.append(c); }
+        return sb.toString();
+    }
+    private static JSONArray faselSearch(String q) throws Exception {
+        JSONArray posts = wpPosts(FASEL, "search=" + Net.enc(q) + "&per_page=40&" + WP_FIELDS);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < posts.length(); i++) out.put(wpItem("faselhd", posts.getJSONObject(i), faselKind(posts.getJSONObject(i))));
+        return out;
+    }
+    private static JSONArray faselServers(String link) throws Exception {
+        String watch = link.replaceAll("/+$", "") + "/watch";
+        Net.Resp r = Net.fetchRetry(watch, FASEL + "/", null, "data-watch", 3);
+        JSONArray out = new JSONArray(); Set<String> seen = new HashSet<>();
+        Matcher m = Pattern.compile("<li[^>]+data-watch=\"([^\"]+)\"[^>]*>(.*?)</li>",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(r.body == null ? "" : r.body);
+        while (m.find()) {
+            String u = Net.abs(FASEL, m.group(1));
+            if (!u.startsWith("http") || !seen.add(u)) continue;
+            String name = Net.stripTags(m.group(2).replaceAll("(?is)<noscript>.*?</noscript>", ""));
+            out.put(server(name.isEmpty() ? Net.host(u) : name, u, FASEL + "/"));
+        }
+        return out;
+    }
+    private static JSONObject faselDetail(JSONObject item) throws Exception {
+        JSONObject out = new JSONObject();
+        out.put("item", item); out.put("seasons", 0);
+        out.put("servers", faselServers(item.optString("link")));
+        JSONArray eps = new JSONArray();
+        if ("episode".equals(item.optString("kind"))) {
+            try {
+                Net.Resp r = Net.fetch(item.optString("link"), FASEL + "/", null);
+                List<String> seriesLinks = new ArrayList<>();
+                Matcher sm = Pattern.compile("href=\"([^\"]*/series/[^\"]+)\"").matcher(r.body == null ? "" : r.body);
+                while (sm.find() && seriesLinks.size() < 6) {
+                    String u = Net.abs(FASEL, sm.group(1));
+                    if (!seriesLinks.contains(u)) seriesLinks.add(u);
+                }
+                String chosen = seriesLinks.isEmpty() ? "" : seriesLinks.get(0);
+                for (String u : seriesLinks) if (urlDecode(u).contains("الموسم")) { chosen = u; break; }
+                if (!chosen.isEmpty()) {
+                    Net.Resp sr = Net.fetch(chosen, FASEL + "/", null);
+                    Set<String> seen = new HashSet<>();
+                    Matcher em = Pattern.compile("href=\"(https://faselhd\\.movizlands\\.com/[^\"]+)\"").matcher(sr.body == null ? "" : sr.body);
+                    while (em.find()) {
+                        String u = Net.unescape(em.group(1));
+                        String dec = urlDecode(u);
+                        if (!dec.contains("الحلقة") || dec.contains("/series/") || !seen.add(u)) continue;
+                        String slug = dec.replaceAll("/+$", "");
+                        slug = slug.substring(slug.lastIndexOf('/') + 1);
+                        JSONObject eo = item("faselhd", slug, slug.replace('-', ' '), item.optString("poster"), "episode");
+                        eo.put("slug", slug); eo.put("link", u);
+                        Matcher nm = Pattern.compile("الحلقة-(\\d+)").matcher(slug);
+                        if (nm.find()) eo.put("episode", Integer.parseInt(nm.group(1)));
+                        eps.put(eo);
+                    }
+                    eps = sortByEpisode(eps);
+                }
+            } catch (Exception ignored) {}
+        }
+        out.put("episodes", eps);
+        return out;
+    }
+
+    // ---------------- TopCineema (WP REST + Ajaxat Server.php) ----------------
+    private static final String TOP = "https://topcineema.info";
+    private static final int[] TOP_MOVIE_CATS = {3, 4, 5};
+    private static final int[] TOP_SERIES_CATS = {7, 8, 9};
+    private static JSONObject topItem(JSONObject p) throws Exception {
+        JSONObject o = wpItem("topcineema", p, hasCat(p, TOP_MOVIE_CATS) ? "movie" : "episode");
+        if (!p.optString("_poster").isEmpty()) o.put("poster", p.optString("_poster"));
+        return o;
+    }
+    private static JSONArray topPosts(String query) throws Exception {
+        // light fields (no _embed: this host cuts heavy chunked replies), posters in one media batch
+        JSONArray posts = wpPosts(TOP, query + "&_fields=id,slug,title,link,categories,featured_media");
+        StringBuilder ids = new StringBuilder();
+        for (int i = 0; i < posts.length(); i++) {
+            int fm = posts.getJSONObject(i).optInt("featured_media");
+            if (fm > 0) { if (ids.length() > 0) ids.append(","); ids.append(fm); }
+        }
+        if (ids.length() > 0) {
+            try {
+                Net.Resp r = Net.fetchRetry(TOP + "/wp-json/wp/v2/media?include=" + ids
+                        + "&per_page=100&_fields=id,source_url", TOP + "/", null, "[", 3);
+                String b = r.body == null ? "[]" : r.body.trim();
+                JSONArray media = new JSONArray(b.substring(b.indexOf('['), b.lastIndexOf(']') + 1));
+                Map<Integer, String> map = new HashMap<>();
+                for (int i = 0; i < media.length(); i++)
+                    map.put(media.getJSONObject(i).optInt("id"), media.getJSONObject(i).optString("source_url"));
+                for (int i = 0; i < posts.length(); i++) {
+                    JSONObject p = posts.getJSONObject(i);
+                    String poster = map.get(p.optInt("featured_media"));
+                    if (poster != null) p.put("_poster", poster);
+                }
+            } catch (Exception ignored) {}
+        }
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < posts.length(); i++) out.put(topItem(posts.getJSONObject(i)));
+        return out;
+    }
+    private static JSONArray topList(String kind, int page) throws Exception {
+        String q = "per_page=24&page=" + page;
+        if ("movie".equals(kind)) q += "&categories=" + joinCats(TOP_MOVIE_CATS);
+        else if ("series".equals(kind) || "episode".equals(kind)) q += "&categories=" + joinCats(TOP_SERIES_CATS);
+        return topPosts(q);
+    }
+    private static JSONArray topSearch(String q) throws Exception {
+        return topPosts("search=" + Net.enc(q) + "&per_page=24");
+    }
+    private static JSONArray topServers(JSONObject item) throws Exception {
+        String watch = item.optString("link").replaceAll("/+$", "") + "/watch/";
+        Net.Resp r = Net.fetchRetry(watch, TOP + "/", null, "data-server=", 6);
+        List<String[]> rows = new ArrayList<>();
+        Matcher m = Pattern.compile("data-id=\"(\\d+)\" data-server=\"(\\d+)\" class=\"server--item[^\"]*\">.*?<span>([^<]+)</span>",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(r.body == null ? "" : r.body);
+        while (m.find()) rows.add(new String[]{m.group(1), m.group(2), m.group(3)});
+        if (rows.isEmpty() && !item.optString("id").isEmpty())
+            for (int i = 0; i < 12; i++) rows.add(new String[]{item.optString("id"), String.valueOf(i), ""});
+        JSONArray out = new JSONArray(); Set<String> seen = new HashSet<>();
+        for (String[] row : rows) {
+            try {
+                Net.Resp ar = Net.fetch(TOP + "/wp-content/themes/movies2023/Ajaxat/Single/Server.php",
+                        watch, "id=" + row[0] + "&i=" + row[1]);
+                String embed = firstGroup(ar.body == null ? "" : ar.body, "<iframe[^>]+src=\"([^\"]+)\"");
+                embed = Net.abs(TOP, embed);
+                if (embed.startsWith("http") && seen.add(embed))
+                    out.put(server(row[2].trim().isEmpty() ? Net.host(embed) : row[2].trim(), embed, TOP + "/"));
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+    private static JSONObject topDetail(JSONObject item) throws Exception {
+        JSONObject out = new JSONObject();
+        out.put("item", item); out.put("seasons", 0);
+        out.put("servers", topServers(item));
+        JSONArray eps = new JSONArray();
+        if ("episode".equals(item.optString("kind"))) {
+            try {
+                List<String> words = new ArrayList<>();
+                Matcher wm = Pattern.compile("[A-Za-z]{2,}").matcher(item.optString("title"));
+                while (wm.find()) {
+                    String w = wm.group().toLowerCase();
+                    if (!w.equals("the") && !w.equals("series") && !w.equals("season")) words.add(w);
+                }
+                if (!words.isEmpty()) {
+                    JSONArray found = topSearch(String.join(" ", words));
+                    for (int i = 0; i < found.length(); i++) {
+                        JSONObject e = found.getJSONObject(i);
+                        String t = e.optString("title").toLowerCase();
+                        boolean ok = t.contains("الحلقة");
+                        for (String w : words) if (!t.contains(w)) { ok = false; break; }
+                        if (ok) eps.put(e);
+                    }
+                    eps = sortByEpisode(eps);
+                }
+            } catch (Exception ignored) {}
+        }
+        out.put("episodes", eps);
+        return out;
+    }
+
+    // ---------------- Akwam (HTML cards + direct MP4 qualities) ----------------
+    private static final String AKWAM = "https://akwam.ss";
+    private static JSONArray akwamCards(String html) throws Exception {
+        JSONArray out = new JSONArray(); Set<String> seen = new HashSet<>();
+        String[] blocks = html.split("entry-box entry-box-1");
+        for (int i = 1; i < blocks.length; i++) {
+            String b = blocks[i];
+            Matcher m = Pattern.compile("href=\"(https://akwam\\.ss/(movie|series|episode|shows)/(\\d+)/[^\"]+)\"").matcher(b);
+            if (!m.find() || !seen.add(m.group(1))) continue;
+            String type = m.group(2);
+            String kind = "movie".equals(type) ? "movie" : "episode".equals(type) ? "episode" : "series";
+            String title = Net.stripTags(firstGroup(b, "entry-title[^>]*>.*?<a[^>]*>(.*?)</a>"));
+            String poster = firstGroup(b, "data-src=\"([^\"]+)\"");
+            JSONObject o = item("akwam", m.group(3), title, Net.abs(AKWAM, poster), kind);
+            o.put("link", Net.unescape(m.group(1)));
+            String rating = firstGroup(b, "label rating\">.*?</i>([\\d.]+)");
+            if (!rating.isEmpty()) o.put("rating", rating);
+            String quality = Net.stripTags(firstGroup(b, "label quality\">([^<]+)<"));
+            if (!quality.isEmpty()) o.put("quality", quality);
+            out.put(o);
+        }
+        return out;
+    }
+    private static JSONArray akwamList(String kind, int page) throws Exception {
+        String path = "movie".equals(kind) ? "/movies" : "series".equals(kind) ? "/series" : "/recent";
+        if (page > 1) path += "?page=" + page;
+        Net.Resp r = Net.fetch(AKWAM + path, AKWAM + "/", null);
+        if (r.status >= 400) throw new Exception("أكوام رد " + r.status);
+        return akwamCards(r.body == null ? "" : r.body);
+    }
+    private static JSONArray akwamSearch(String q) throws Exception {
+        Net.Resp r = Net.fetch(AKWAM + "/search?q=" + Net.enc(q), AKWAM + "/", null);
+        if (r.status >= 400) throw new Exception("أكوام رد " + r.status);
+        return akwamCards(r.body == null ? "" : r.body);
+    }
+    private static JSONArray akwamServers(String link) throws Exception {
+        Net.Resp r = Net.fetch(link, AKWAM + "/", null);
+        String h = r.body == null ? "" : r.body;
+        Map<String, String> labels = new HashMap<>();
+        Matcher lm = Pattern.compile("href=\"https://akwam\\.ss/download/(\\d+)/[^\"]+\"[^>]*>(.*?)</a>",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(h);
+        while (lm.find()) labels.put(lm.group(1), Net.stripTags(lm.group(2)));
+        List<String> watchUrls = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        Matcher wm = Pattern.compile("href=\"(https://akwam\\.ss/watch/(\\d+)/(\\d+)/[^\"]+)\"").matcher(h);
+        while (wm.find()) if (seen.add(wm.group(2))) watchUrls.add(Net.unescape(wm.group(1)));
+        // resolve each watch page to direct MP4 sources, lowest quality first
+        List<JSONObject> found = new ArrayList<>(); Set<String> seenQ = new HashSet<>();
+        for (String wu : watchUrls) {
+            try {
+                Net.Resp wr = Net.fetch(wu, AKWAM + "/", null);
+                Matcher sm = Pattern.compile("<source[^>]+>", Pattern.CASE_INSENSITIVE).matcher(wr.body == null ? "" : wr.body);
+                while (sm.find()) {
+                    String tag = sm.group();
+                    String src = Net.unescape(firstGroup(tag, "src=\"([^\"]+)\""));
+                    String size = firstGroup(tag, "size=\"([^\"]+)\"");
+                    if (!src.startsWith("http") || !seenQ.add(size + src.split("\\?")[0])) continue;
+                    int q = 0; try { q = Integer.parseInt(size.replaceAll("\\D", "")); } catch (Exception ignored) {}
+                    JSONObject s = server("أكوام" + (q > 0 ? " " + q + "p" : ""), src, AKWAM + "/");
+                    s.put("q", q);
+                    found.add(s);
+                }
+            } catch (Exception ignored) {}
+        }
+        if (found.isEmpty()) {
+            JSONArray out = new JSONArray();
+            for (String wu : watchUrls) out.put(server("أكوام — مشاهدة", wu, AKWAM + "/"));
+            return out;
+        }
+        found.sort(Comparator.comparingInt(s -> s.optInt("q", 9999)));
+        JSONArray out = new JSONArray();
+        for (JSONObject s : found) { s.remove("q"); out.put(s); }
+        return out;
+    }
+    private static JSONObject akwamDetail(JSONObject item) throws Exception {
+        JSONObject out = new JSONObject();
+        out.put("item", item); out.put("seasons", 0);
+        JSONArray eps = new JSONArray(); JSONArray servers = new JSONArray();
+        if ("series".equals(item.optString("kind"))) {
+            Net.Resp r = Net.fetch(item.optString("link"), AKWAM + "/", null);
+            Set<String> seen = new HashSet<>();
+            Matcher m = Pattern.compile("href=\"(https://akwam\\.ss/episode/(\\d+)/[^\"]+)\"[^>]*>(.*?)</a>",
+                    Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(r.body == null ? "" : r.body);
+            while (m.find()) {
+                String u = Net.unescape(m.group(1));
+                if (!seen.add(u)) continue;
+                String title = Net.stripTags(m.group(3));
+                JSONObject eo = item("akwam", m.group(2), title.isEmpty() ? "حلقة" : title,
+                        item.optString("poster"), "episode");
+                eo.put("link", u);
+                Matcher nm = Pattern.compile("حلقة\\s*(\\d+)").matcher(title);
+                if (nm.find()) eo.put("episode", Integer.parseInt(nm.group(1)));
+                eps.put(eo);
+            }
+            eps = sortByEpisode(eps);
+        } else {
+            servers = akwamServers(item.optString("link"));
+        }
+        out.put("episodes", eps); out.put("servers", servers);
+        return out;
+    }
+
+    // ---------------- Shahid4u (WP REST + ay servers, Referer required) ----------------
+    private static final String SHAHID = "https://shahid4.cam";
+    private static final int[] SHAHID_MOVIE_CATS = {362, 641, 1120, 32, 10259};
+    private static final int[] SHAHID_SERIES_CATS = {73, 125, 174, 40, 109, 827, 1998};
+    private static JSONObject shahidItem(JSONObject p) throws Exception {
+        String slug = p.optString("slug");
+        String kind = slug.startsWith("film-") ? "movie" : "episode";
+        return wpItem("shahid4", p, kind);
+    }
+    private static JSONArray shahidList(String kind, int page) throws Exception {
+        String q = "per_page=24&page=" + page + "&" + WP_FIELDS;
+        if ("movie".equals(kind)) q += "&categories=" + joinCats(SHAHID_MOVIE_CATS);
+        else if ("series".equals(kind) || "episode".equals(kind)) q += "&categories=" + joinCats(SHAHID_SERIES_CATS);
+        JSONArray posts = wpPosts(SHAHID, q);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < posts.length(); i++) out.put(shahidItem(posts.getJSONObject(i)));
+        return out;
+    }
+    private static JSONArray shahidSearch(String q) throws Exception {
+        JSONArray posts = wpPosts(SHAHID, "search=" + Net.enc(q) + "&per_page=40&" + WP_FIELDS);
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < posts.length(); i++) out.put(shahidItem(posts.getJSONObject(i)));
+        return out;
+    }
+    private static JSONObject shahidDetail(JSONObject item) throws Exception {
+        JSONObject out = new JSONObject();
+        out.put("item", item); out.put("seasons", 0);
+        out.put("servers", ayServers(SHAHID, item.optString("slug")));
+        JSONArray eps = new JSONArray();
+        if (item.optInt("seriesTerm") > 0) {
+            try {
+                for (int page = 1; page <= 3; page++) {
+                    JSONArray posts = wpPosts(SHAHID, "series=" + item.optInt("seriesTerm")
+                            + "&per_page=100&page=" + page + "&orderby=date&order=asc&" + WP_FIELDS);
+                    if (posts.length() == 0) break;
+                    for (int i = 0; i < posts.length(); i++) eps.put(shahidItem(posts.getJSONObject(i)));
+                    if (posts.length() < 100) break;
+                }
+                eps = sortByEpisode(eps);
+            } catch (Exception ignored) {}
+        }
+        out.put("episodes", eps);
         return out;
     }
 

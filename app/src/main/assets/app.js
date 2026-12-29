@@ -1,15 +1,19 @@
 "use strict";
 const SOURCES = [
-  {id:"all", name:"شامل — كل المصادر"},
   {id:"vidsrc", name:"Vidsrc"},
   {id:"aloy", name:"ألوي TV"},
   {id:"egybest", name:"EgyBest"},
-  {id:"egydead", name:"EgyDead"}
+  {id:"egydead", name:"EgyDead"},
+  {id:"faselhd", name:"فاصل HD"},
+  {id:"topcineema", name:"توب سينما"},
+  {id:"akwam", name:"أكوام"},
+  {id:"shahid4", name:"شاهد فور يو"}
 ];
-const SOURCE_NAME = {vidsrc:"Vidsrc", aloy:"ألوي TV", egybest:"EgyBest", egydead:"EgyDead"};
+const SOURCE_NAME = {vidsrc:"Vidsrc", aloy:"ألوي TV", egybest:"EgyBest", egydead:"EgyDead",
+  faselhd:"فاصل HD", topcineema:"توب سينما", akwam:"أكوام", shahid4:"شاهد فور يو"};
 const KIND_NAME = {movie:"فيلم", series:"مسلسل", episode:"حلقة"};
 const state = {
-  view:"home", source:"all", kind:"all", page:1, query:"",
+  view:"home", source:"aloy", kind:"all", page:1, query:"",
   items:[], detail:null, season:1, episodes:[], servers:[],
   playItem:null, playServers:[], serverIdx:-1, variants:[], audios:[],
   currentQuality:"", fitIdx:0
@@ -74,26 +78,6 @@ async function fetchList(source, kind, page, fresh) {
   cacheSet(key, data);
   return data;
 }
-async function fetchAll(kind, page, fresh) {
-  const ids = ["vidsrc", "aloy", "egybest", "egydead"];
-  const results = await Promise.allSettled(ids.map(id => fetchList(id, kind, page, fresh)));
-  const lists = results.map(r => r.status === "fulfilled" ? r.value : []);
-  const out = []; const seen = new Set();
-  let added = true;
-  for (let i = 0; added; i++) {
-    added = false;
-    for (const list of lists) {
-      if (i < list.length) {
-        added = true;
-        const it = list[i];
-        const k = it.source + ":" + it.id + ":" + (it.slug || "");
-        if (!seen.has(k)) { seen.add(k); out.push(it); }
-      }
-    }
-  }
-  const errors = results.map((r, i) => r.status === "rejected" ? SOURCE_NAME[ids[i]] + ": " + r.reason.message : null).filter(Boolean);
-  return {items: out, errors};
-}
 
 // ---------- rendering ----------
 function cardHtml(it) {
@@ -149,25 +133,11 @@ function cardHtmlAt(it, idx) {
 
 // ---------- views ----------
 async function showHome(fresh) {
-  state.view = "home"; state.page = 1; syncNav();
-  $("controls").classList.remove("hidden"); $("moreBtn").classList.add("hidden");
-  loading("جارٍ جلب أحدث الأعمال من المصادر…");
-  const ids = ["vidsrc", "aloy", "egybest", "egydead"];
-  const results = await Promise.allSettled(ids.map(id => fetchList(id, "all", 1, fresh)));
-  state.items = [];
-  let html = "";
-  results.forEach((r, i) => {
-    html += '<div class="row-title">' + esc(SOURCE_NAME[ids[i]]) + "</div>";
-    if (r.status === "fulfilled" && r.value.length) {
-      const start = state.items.length;
-      state.items = state.items.concat(r.value.slice(0, 24));
-      html += '<div class="row">' + r.value.slice(0, 24).map((it, j) => cardHtmlAt(it, start + j)).join("") + "</div>";
-    } else {
-      html += '<div class="error">' + esc(r.status === "rejected" ? r.reason.message : "لا أعمال حاليًا") + "</div>";
-    }
-  });
-  content.innerHTML = html;
-  bindCards(content);
+  state.view = "home"; state.kind = "all"; state.page = 1; state.query = "";
+  $("searchInput").value = ""; $("typeFilter").value = "all";
+  syncNav();
+  $("controls").classList.remove("hidden");
+  await loadPage(false, fresh);
 }
 async function showKind(kind, fresh) {
   state.view = kind; state.kind = kind; state.page = 1; state.query = "";
@@ -179,24 +149,10 @@ async function showKind(kind, fresh) {
 async function loadPage(append, fresh) {
   if (!append) loading();
   try {
-    let items, errors = [];
+    let items;
     if (state.query) {
-      if (state.source === "all") {
-        const ids = ["vidsrc", "aloy", "egybest", "egydead"];
-        const results = await Promise.allSettled(ids.map(id => native("search", {source: id, q: state.query})));
-        items = [];
-        results.forEach((r, i) => {
-          if (r.status === "fulfilled") items = items.concat(r.value);
-          else errors.push(SOURCE_NAME[ids[i]] + ": " + r.reason.message);
-        });
-      } else {
-        items = await native("search", {source: state.source, q: state.query});
-      }
+      items = await native("search", {source: state.source, q: state.query});
       $("moreBtn").classList.add("hidden");
-    } else if (state.source === "all") {
-      const r = await fetchAll(state.kind, state.page, fresh);
-      items = r.items; errors = r.errors;
-      $("moreBtn").classList.toggle("hidden", items.length === 0);
     } else {
       items = await fetchList(state.source, state.kind, state.page, fresh);
       $("moreBtn").classList.toggle("hidden", items.length === 0);
@@ -204,7 +160,6 @@ async function loadPage(append, fresh) {
     const tf = $("typeFilter").value;
     if (tf !== "all" && state.view === "home") items = items.filter(i => i.kind === tf);
     renderGrid(items, append);
-    if (errors.length) toast(errors.join(" • "));
   } catch (e) {
     content.innerHTML = '<div class="error">' + esc(e.message) + "</div>";
     $("moreBtn").classList.add("hidden");
@@ -214,7 +169,7 @@ async function showUpdates() {
   state.view = "updates"; syncNav();
   $("controls").classList.add("hidden"); $("moreBtn").classList.add("hidden");
   content.innerHTML = '<div class="update-box"><h2>الأميري سينما</h2>' +
-    "<div>النسخة الحالية: <b>1.0.1</b> (2)</div><div id='updStatus'>جارٍ التحقق من التحديثات…</div>" +
+    "<div>النسخة الحالية: <b>1.1.0</b> (3)</div><div id='updStatus'>جارٍ التحقق من التحديثات…</div>" +
     '<div class="btnrow" style="margin-top:12px"><button id="updCheck">تحقق الآن</button>' +
     '<button id="updRepo">صفحة المستودع</button></div></div>';
   $("updRepo").addEventListener("click", () => native("openExternal", {url: "https://github.com/m7372/tms"}));
@@ -222,12 +177,12 @@ async function showUpdates() {
     $("updStatus").textContent = "جارٍ التحقق…";
     try {
       const u = await native("checkUpdate", {});
-      if ((u.versionCode || 0) > 2) {
+      if ((u.versionCode || 0) > 3) {
         $("updStatus").innerHTML = "يتوفر تحديث: <b>" + esc(u.version) + "</b><br>" + esc(u.notes || "") +
           '<br><button id="updDl" style="margin-top:8px">تنزيل التحديث</button>';
         $("updDl").addEventListener("click", () => native("openExternal", {url: u.apkUrl}));
       } else {
-        $("updStatus").textContent = "أنت على أحدث نسخة (" + (u.version || "1.0.1") + ").";
+        $("updStatus").textContent = "أنت على أحدث نسخة (" + (u.version || "1.1.0") + ").";
       }
     } catch (e) {
       $("updStatus").textContent = "تعذر التحقق: " + e.message;
@@ -486,16 +441,18 @@ document.querySelectorAll(".navbtn").forEach(b => b.addEventListener("click", ()
   else if (v === "movie" || v === "series") showKind(v, false);
   else if (v === "updates") showUpdates();
 }));
-function renderChips() {
-  $("sourceChips").innerHTML = SOURCES.map(s =>
-    '<button class="chip' + (state.source === s.id ? " active" : "") + '" data-source="' + s.id + '">' + esc(s.name) + "</button>").join("");
-  $("sourceChips").querySelectorAll(".chip").forEach(ch => ch.addEventListener("click", () => {
-    state.source = ch.dataset.source; state.page = 1;
-    renderChips();
-    if (state.view === "home" && !state.query) { state.kind = "all"; loadPage(false, false); }
-    else loadPage(false, false);
-  }));
+function renderSourceSelect() {
+  const sel = $("sourceSelect");
+  sel.innerHTML = SOURCES.map(s =>
+    '<option value="' + s.id + '"' + (state.source === s.id ? " selected" : "") + ">" + esc(s.name) + "</option>").join("");
+  sel.value = state.source;
 }
+$("sourceSelect").addEventListener("change", () => {
+  state.source = $("sourceSelect").value; state.page = 1;
+  if (state.view === "updates") state.view = "home";
+  syncNav();
+  loadPage(false, false);
+});
 $("searchBtn").addEventListener("click", doSearch);
 $("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 function doSearch() {
@@ -573,5 +530,5 @@ window.__back = () => {
   return false;
 };
 
-renderChips();
+renderSourceSelect();
 showHome(false);
