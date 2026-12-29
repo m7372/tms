@@ -16,8 +16,8 @@ KEYSTORE = os.environ.get("TMS_KEYSTORE", os.path.expanduser("~/workspace/tools/
 KS_ALIAS = "tms"
 APP_PACKAGE = "com.mh.amiricinema"
 APP_LABEL = "الأميري سينما"
-APP_VERSION = "1.4.1"
-APP_VERSION_CODE = 7
+APP_VERSION = "1.4.2"
+APP_VERSION_CODE = 8
 APK_NAME = "AmiriCinema"
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"

@@ -1,6 +1,6 @@
 "use strict";
-const APP_VERSION = "1.4.1";
-const APP_VERSION_CODE = 7;
+const APP_VERSION = "1.4.2";
+const APP_VERSION_CODE = 8;
 const REPO_URL = "https://github.com/m7372/tms";
 const SOURCES = [
   {id:"vidsrc", name:"Vidsrc"},
@@ -429,41 +429,16 @@ async function playFromServers(item, servers, startIdx) {
   focusEl($("playPause"));
   await tryServer(startIdx, 0);
 }
-function isEmbedOnlyServer(s) {
-  if (!s) return false;
-  if (state.playItem && state.playItem.source === "vidsrc") return true;
-  try {
-    const host = new URL(s.url).hostname.toLowerCase();
-    return /(^|\.)(abyssplayer\.com|vidtube\.one|vinovo\.to|playmogo\.com|uqload\.vc|hexload\.com)$/.test(host);
-  } catch (e) { return false; }
-}
-async function openEmbeddedPlayer(s) {
-  playerMsg("جارٍ فتح المشغل المدمج…");
-  try {
-    await native("embed", {url: s.url, referer: s.referer || ""});
-    playerMsg("المشغل المدمج مفتوح — استخدم زر الرجوع للعودة.");
-    return true;
-  } catch (e) {
-    toast("تعذر فتح المشغل المدمج: " + e.message);
-    return false;
-  }
-}
 async function tryServer(idx, tried) {
   const servers = state.playServers;
-  if (idx >= servers.length) {
-    playerMsg("تعذر التشغيل من كل السيرفرات المجربة. جرّب سيرفرًا آخر من زر السيرفرات.");
+  if (idx >= servers.length || tried >= 12) {
+    playerMsg("تعذر التشغيل من كل السيرفرات. اختر سيرفرًا آخر من زر السيرفرات.");
     return;
   }
   state.serverIdx = idx; state.serverTries = tried;
   const s = servers[idx];
   state.currentServerName = s.name;
-  if (isEmbedOnlyServer(s)) {
-    updateQualityLabel();
-    const ok = await openEmbeddedPlayer(s);
-    if (!ok) playerMsg("فشل فتح " + s.name + " — اختر سيرفرًا آخر من زر السيرفرات.");
-    return;
-  }
-  playerMsg("جارٍ استخراج البث من " + s.name + "…");
+  playerMsg("جارٍ جلب رابط البث من " + s.name + "…");
   try {
     const ex = await native("extract", {url: s.url, referer: s.referer || ""});
     const streams = ex.streams || [];
@@ -472,12 +447,10 @@ async function tryServer(idx, tried) {
     streams.sort((a, b) => order[a.type] - order[b.type]);
     playStream(streams[0], s.name);
   } catch (e) {
-    playerMsg("فشل استخراج البث (" + e.message + ") — فتح المشغل المدمج…");
-    const ok = await openEmbeddedPlayer(s);
-    if (!ok && tried < 5 && idx + 1 < servers.length) {
+    if (tried < 11 && idx + 1 < servers.length) {
       playerMsg("فشل " + s.name + " (" + e.message + ") — تجربة السيرفر التالي…");
       await tryServer(idx + 1, tried + 1);
-    } else if (!ok) {
+    } else {
       playerMsg("فشل " + s.name + ": " + e.message + " — اختر سيرفرًا آخر من زر السيرفرات.");
     }
   }

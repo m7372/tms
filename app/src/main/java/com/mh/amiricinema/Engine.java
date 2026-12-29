@@ -151,7 +151,7 @@ public final class Engine {
                 }
                 proxyPosters(data);
                 res.put("ok", true); res.put("data", data);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 try { res.put("ok", false); res.put("error", e.getMessage() == null ? String.valueOf(e) : e.getMessage()); }
                 catch (Exception ignored) {}
             }

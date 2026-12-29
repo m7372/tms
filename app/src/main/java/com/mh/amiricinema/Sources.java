@@ -214,24 +214,7 @@ public final class Sources {
         return out;
     }
     private static final String[][] VS_PROVIDERS = {
-        {"Cadmus","https://vidsrc.party/embed"},{"Apollo","https://braflix.dev/embed"},
-        {"Braflix","https://api.cineby.homes/embed"},{"Bandit","https://embedbandit.com/embed"},
-        {"Vidads","https://vidstuck.cc/embed"},{"Vault","https://vidvault.tech"},
-        {"Bolt","https://vidbolt.xyz"},{"Azute","https://vidrock.to"},
-        {"Vid","https://embed.wplay.me/embed"},{"Mist","https://play.xpass.top/e"},
-        {"Peach","https://peachify.net/embed"},{"Nest","https://vidnest.fun"},
-        {"Pass","https://vidcore.io"},{"Mistify","https://vaplayer.ru/embed"},
-        {"Simplify","https://zxcstream.cc/player"},{"Cine","https://cinesrc.st/embed"},
-        {"Vidmux","https://vidlux.site/embed"},{"Diablo","https://vsembed.ru/embed"},
-        {"Italian","https://vixsrc.to"},{"Vidind","https://www.vidy.st"},
-        {"Main","https://player.vidzee.wtf/embed"},{"Vidlink","https://vidlink.pro"},
-        {"Nero","https://vidfast.pro"},{"Flixify","https://vidflix.club"},
-        {"Astra","https://vidsrc.su/embed"},{"Vidplay","https://vidprime.top"},
-        {"Hindi","https://www.viduki.net/1"},{"Vidsrc","https://vidsrc.sh/embed"},
-        {"2embed","https://www.2embed.stream/embed"},{"PrimeWire","https://primesrc.me/embed"},
-        {"French","https://frembed.blog/embed"},{"French No Ads","https://zenix.icu/embed"},
-        {"Club","https://framextv.fun/embed"},{"Sage","https://player.way2movies.xyz/embed"},
-        {"Aura","https://cinemaos.me/player"},{"Portuguese","https://superflixapi.boats"}
+        {"VixSrc","https://vixsrc.to"}
     };
     private static JSONArray vidsrcServers(JSONObject item, int season, int episode) throws Exception {
         boolean series = !"movie".equals(item.optString("kind"));
