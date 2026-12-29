@@ -2,6 +2,7 @@ package com.mh.amiricinema;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.*;
 import android.webkit.*;
@@ -15,6 +16,7 @@ public class MainActivity extends Activity {
     private FrameLayoutHolder holder;
     private WebView embedWeb;
     private android.widget.FrameLayout embedRoot;
+    private String embedMainHost;
 
     private static class FrameLayoutHolder extends android.widget.FrameLayout {
         FrameLayoutHolder(android.content.Context c) { super(c); }
@@ -87,10 +89,27 @@ public class MainActivity extends Activity {
         es.setCacheMode(WebSettings.LOAD_DEFAULT);
         es.setJavaScriptCanOpenWindowsAutomatically(false);
         es.setSupportMultipleWindows(false);
+        embedMainHost = Uri.parse(url).getHost();
         embedWeb.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 String u = req.getUrl().toString();
+                if (AdBlock.blocked(u)) return true;
+                if (req.isForMainFrame()) {
+                    String host = req.getUrl().getHost();
+                    if (host != null && embedMainHost != null && !host.equalsIgnoreCase(embedMainHost)
+                        && !host.endsWith("." + embedMainHost) && !embedMainHost.endsWith("." + host)) return true;
+                }
                 return !(u.startsWith("http://") || u.startsWith("https://") || u.startsWith("about:blank") || u.startsWith("data:"));
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
+                if (AdBlock.blocked(req.getUrl().toString())) return AdBlock.empty();
+                return super.shouldInterceptRequest(v, req);
+            }
+            @Override public void onPageCommitVisible(WebView v, String u) {
+                v.evaluateJavascript(AdBlock.JS, null);
+            }
+            @Override public void onPageFinished(WebView v, String u) {
+                v.evaluateJavascript(AdBlock.JS, null);
             }
         });
         embedWeb.setWebChromeClient(chromeClient());
@@ -122,6 +141,7 @@ public class MainActivity extends Activity {
         try { embedWeb.stopLoading(); embedWeb.destroy(); } catch (Exception ignored) {}
         embedRoot = null;
         embedWeb = null;
+        embedMainHost = null;
     }
 
     private int dp(int v) {

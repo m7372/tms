@@ -1,6 +1,6 @@
 "use strict";
-const APP_VERSION = "1.4.0";
-const APP_VERSION_CODE = 6;
+const APP_VERSION = "1.4.1";
+const APP_VERSION_CODE = 7;
 const REPO_URL = "https://github.com/m7372/tms";
 const SOURCES = [
   {id:"vidsrc", name:"Vidsrc"},
@@ -431,7 +431,7 @@ async function playFromServers(item, servers, startIdx) {
 }
 function isEmbedOnlyServer(s) {
   if (!s) return false;
-  if (state.playItem && (state.playItem.source === "vidsrc" || state.playItem.source === "dfkz")) return true;
+  if (state.playItem && state.playItem.source === "vidsrc") return true;
   try {
     const host = new URL(s.url).hostname.toLowerCase();
     return /(^|\.)(abyssplayer\.com|vidtube\.one|vinovo\.to|playmogo\.com|uqload\.vc|hexload\.com)$/.test(host);

@@ -65,4 +65,4 @@ python3 tools/build_apk.py
 
 ## التثبيت
 
-الملف الجاهز في جذر المستودع: `AmiriCinema.apk` (النسخة 1.4.0).
+الملف الجاهز في جذر المستودع: `AmiriCinema.apk` (النسخة 1.4.1).
